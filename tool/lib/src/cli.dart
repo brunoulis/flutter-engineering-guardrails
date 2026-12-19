@@ -73,6 +73,19 @@ final _parser = ArgParser()
         'dependencies (.dart_tool/package_config.json); otherwise fall back '
         'to syntax plus a cross-file class index.',
   )
+  ..addOption(
+    'max-memory-mb',
+    help:
+        'Soft RSS budget in MB (>= 64). Skips or downgrades type resolution '
+        'when memory pressure exceeds the budget.',
+  )
+  ..addFlag(
+    'low-memory',
+    negatable: false,
+    help:
+        'Disable type resolution and default --max-memory-mb to 512 to limit '
+        'RAM usage.',
+  )
   ..addFlag(
     'score',
     negatable: false,
@@ -117,6 +130,18 @@ Future<int> runCli(
     return usageError('--large-file-lines must be a positive integer.');
   }
 
+  final maxMemArg = args.option('max-memory-mb');
+  int? maxMemoryMb;
+  if (maxMemArg != null) {
+    maxMemoryMb = int.tryParse(maxMemArg);
+    if (maxMemoryMb == null || maxMemoryMb < 64) {
+      return usageError('--max-memory-mb must be an integer >= 64.');
+    }
+  }
+  final lowMemory = args.flag('low-memory');
+  final resolve = lowMemory ? false : args.flag('resolve');
+  if (lowMemory) maxMemoryMb ??= 512;
+
   final rootArg = args.option('root')!;
   if (!Directory(rootArg).existsSync()) {
     return usageError('--root is not an existing directory: $rootArg');
@@ -155,8 +180,9 @@ Future<int> runCli(
     scopes,
     largeFileLines: largeFileLines,
     rules: rules,
-    resolve: args.flag('resolve'),
+    resolve: resolve,
     score: args.flag('score'),
+    maxMemoryMb: maxMemoryMb,
   );
 
   BaselineDiff? diff;

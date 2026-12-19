@@ -11,82 +11,110 @@ import 'finding.dart';
 /// Distinct project files one file may import before it is reported.
 const fanOutLimit = 20;
 
-/// File-level import graph of the audited files, plus findings for import
-/// cycles and excessive fan-out. [sources] maps root-relative `/` paths to
-/// contents. Syntactic: conditional imports are ignored, `part` files are
-/// not merged into their library, and only edges between audited files count.
-List<Finding> auditImportGraph(String root, Map<String, String> sources) {
-  final pkg = _packageName(root);
-  final edges = <String, List<({String to, int line})>>{};
-  final barrels = <String>{};
+/// Incrementally builds a file-level import graph without keeping file
+/// contents in memory. Syntactic: conditional imports are ignored, `part` files
+/// are not merged into their library, and only edges between audited files
+/// count.
+final class ImportGraphCollector {
+  ImportGraphCollector(String root) : _pkg = _packageName(root);
 
-  for (final MapEntry(key: rel, value: src) in sources.entries) {
-    final parsed = parseString(content: src, throwIfDiagnostics: false);
-    final out = edges[rel] = [];
+  final String? _pkg;
+  final Map<String, List<({String target, int line})>> _rawEdges = {};
+  final Set<String> _barrels = {};
+
+  /// Parses directives in [content] for root-relative `/` path [rel] and
+  /// retains only lightweight resolved edge metadata.
+  void addFile(String rel, String content) {
+    final parsed = parseString(content: content, throwIfDiagnostics: false);
+    final out = _rawEdges[rel] = [];
     var allExports = true;
     var any = false;
     for (final d in parsed.unit.directives) {
       if (d is! NamespaceDirective) continue;
       any = true;
       if (d is ImportDirective) allExports = false;
-      final target = _resolve(rel, d.uri.stringValue, pkg);
-      if (target != null && target != rel && sources.containsKey(target)) {
+      final target = _resolve(rel, d.uri.stringValue, _pkg);
+      if (target != null && target != rel) {
         out.add((
-          to: target,
+          target: target,
           line: parsed.lineInfo.getLocation(d.offset).lineNumber,
         ));
       }
     }
-    if (any && allExports) barrels.add(rel);
+    if (any && allExports) _barrels.add(rel);
   }
 
-  final findings = <Finding>[];
+  /// Computes `import-cycle` and `high-fan-out` findings across all added
+  /// files.
+  List<Finding> buildFindings() {
+    final edges = <String, List<({String to, int line})>>{
+      for (final MapEntry(key: rel, value: raw) in _rawEdges.entries)
+        rel: [
+          for (final e in raw)
+            if (_rawEdges.containsKey(e.target)) (to: e.target, line: e.line),
+        ],
+    };
 
-  for (final scc in _cycles(edges)) {
-    final members = scc.toList()..sort();
-    final first = members.first;
-    final line = edges[first]!.firstWhere((e) => scc.contains(e.to)).line;
-    final crossDir = members.map(p.posix.dirname).toSet().length > 1;
-    final list = '${members.length} files: ${members.join(', ')}';
-    findings.add(
-      Finding(
-        rule: 'import-cycle',
-        // A cycle between siblings is often deliberate; one across
-        // directories crosses a boundary.
-        priority: crossDir ? 'P2' : 'P3',
-        path: first,
-        line: line,
-        title:
-            'Import cycle across directories'
-            '${crossDir ? '' : ' (all in one directory)'}',
-        evidence: list.substring(0, min(list.length, 140)),
-        check:
-            'Decide whether the cycle is intentional (siblings, a barrel '
-            're-export); otherwise extract the shared piece or invert one '
-            'dependency.',
-        basis: 'import-graph',
-      ),
-    );
-  }
+    final findings = <Finding>[];
 
-  for (final MapEntry(key: rel, value: out) in edges.entries) {
-    if (barrels.contains(rel)) continue;
-    if (out.map((e) => e.to).toSet().length > fanOutLimit) {
+    for (final scc in _cycles(edges)) {
+      final members = scc.toList()..sort();
+      final first = members.first;
+      final line = edges[first]!.firstWhere((e) => scc.contains(e.to)).line;
+      final crossDir = members.map(p.posix.dirname).toSet().length > 1;
+      final list = '${members.length} files: ${members.join(', ')}';
       findings.add(
         Finding(
-          rule: 'high-fan-out',
-          priority: 'P3',
-          path: rel,
-          line: 1,
-          title: 'File depends on many project files',
-          evidence: 'imports more than $fanOutLimit project files',
-          check: 'Check whether the file mixes several responsibilities.',
+          rule: 'import-cycle',
+          // A cycle between siblings is often deliberate; one across
+          // directories crosses a boundary.
+          priority: crossDir ? 'P2' : 'P3',
+          path: first,
+          line: line,
+          title:
+              'Import cycle across directories'
+              '${crossDir ? '' : ' (all in one directory)'}',
+          evidence: list.substring(0, min(list.length, 140)),
+          check:
+              'Decide whether the cycle is intentional (siblings, a barrel '
+              're-export); otherwise extract the shared piece or invert one '
+              'dependency.',
           basis: 'import-graph',
         ),
       );
     }
+
+    for (final MapEntry(key: rel, value: out) in edges.entries) {
+      if (_barrels.contains(rel)) continue;
+      if (out.map((e) => e.to).toSet().length > fanOutLimit) {
+        findings.add(
+          Finding(
+            rule: 'high-fan-out',
+            priority: 'P3',
+            path: rel,
+            line: 1,
+            title: 'File depends on many project files',
+            evidence: 'imports more than $fanOutLimit project files',
+            check: 'Check whether the file mixes several responsibilities.',
+            basis: 'import-graph',
+          ),
+        );
+      }
+    }
+    return findings;
   }
-  return findings;
+}
+
+/// File-level import graph of the audited files, plus findings for import
+/// cycles and excessive fan-out. [sources] maps root-relative `/` paths to
+/// contents. Syntactic: conditional imports are ignored, `part` files are
+/// not merged into their library, and only edges between audited files count.
+List<Finding> auditImportGraph(String root, Map<String, String> sources) {
+  final collector = ImportGraphCollector(root);
+  for (final MapEntry(key: rel, value: src) in sources.entries) {
+    collector.addFile(rel, src);
+  }
+  return collector.buildFindings();
 }
 
 String? _packageName(String root) {

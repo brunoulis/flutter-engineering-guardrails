@@ -37,7 +37,7 @@ flutter test --no-pub # if the scope justifies it and the tests exist
 dart fix --dry-run # see proposed automatic changes; does NOT apply them
 ```
 
-When passing subdirectories to `dart format`, pass only those that exist. `flutter test` and `flutter analyze` require a suitable SDK/dependencies; report if they are unavailable. The tools can create temporary build artifacts even if they do not change sources.
+When passing subdirectories to `dart format`, pass only those that exist. `flutter test` and `flutter analyze` require a suitable SDK/dependencies; report if they are unavailable. The tools can create temporary build artifacts even if they do not change sources. On memory-constrained machines (e.g. <= 8 GB total or < 2 GB free RAM), run `flutter analyze`, `flutter test` and the auditor **sequentially**, bound test concurrency with `-j 1` (or `-j 2` on medium RAM), and launch the auditor through `scripts/run-audit.sh` / `scripts/run-audit.ps1` (or `--low-memory` / `--max-memory-mb`).
 
 Include `bin` when CLI entry points are touched. Dependency preparation is a separate explicit step: Dart commands may resolve packages if missing; verify state before running them during a read-only audit. Use the project-selected SDK and do not install Flutter for Dart-only tests. A VM test does not verify browser JS/Wasm, platform signals or native interop. [Dart API examples](dart-evidence.md) provide controlled semantic checks without new dependencies.
 

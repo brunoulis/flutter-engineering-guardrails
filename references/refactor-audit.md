@@ -60,14 +60,15 @@ For each confirmed defect, cite the file and line, reachable trigger, expected b
    | `discarded_futures` / `unawaited_futures` | futures dropped without `await` or `unawaited` |
    | `avoid_dynamic_calls` | member access on `dynamic`, typical of raw `Map<String, dynamic>` handling |
 
-2. **Audit tool** for the rules no lint covers. It parses each file with `package:analyzer` and uses resolved elements and types when the package configuration is available. It never modifies the project:
+2. **Audit tool** for the rules no lint covers. It parses each file with `package:analyzer` and uses resolved elements and types when the package configuration is available and memory allows. It never modifies the project. Prefer the RAM-safe wrapper (`scripts/run-audit.sh` or `scripts/run-audit.ps1`), which caps the Dart VM heap, lowers CPU priority, avoids starting below 384 MB free RAM (exit `75`), and passes `--no-resolve` automatically on low-memory machines:
 
    ```bash
-   # optional: the first `dart run` does this by itself (needs network unless cached)
-   dart pub get --directory <skill-dir>/tool
+   # Recommended: RAM-safe wrapper (prepares tool/ lazily on stderr)
+   <skill-dir>/scripts/run-audit.sh --root . --format text
+   <skill-dir>/scripts/run-audit.sh --root . --path lib --path test --format json --output audit.json
 
-   dart run <skill-dir>/tool/bin/flutter_rails_audit.dart --root . --format text
-   dart run <skill-dir>/tool/bin/flutter_rails_audit.dart --root . --path lib --path test --format json --output audit.json
+   # Direct invocation (also supports --low-memory and --max-memory-mb <MB>)
+   dart run <skill-dir>/tool/bin/flutter_rails_audit.dart --root . --low-memory --format text
    ```
 
    | Rule | Priority | Flags | Does not flag |

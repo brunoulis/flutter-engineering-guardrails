@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'audit_file.dart';
 import 'finding.dart';
 import 'import_graph.dart';
+import 'memory_guard.dart';
 import 'project_index.dart';
 import 'project_rules.dart';
 import 'slop_score.dart';
@@ -26,6 +27,8 @@ const _generatedSuffixes = [
 ];
 
 const _maxFileBytes = 2000000;
+const _minResolveBudgetMb = 512;
+const _rssCheckInterval = 16;
 
 bool isGenerated(String path) {
   final name = p.basename(path);
@@ -76,7 +79,10 @@ Future<ProjectReport> auditProject(
   ProjectRules? rules,
   bool resolve = true,
   bool score = false,
+  int? maxMemoryMb,
+  int Function()? rssMbProvider,
 }) async {
+  final readRssMb = rssMbProvider ?? currentRssMb;
   final files = <String>{};
   for (final scope in scopeDirs) {
     final entity = FileSystemEntity.typeSync(scope, followLinks: false);
@@ -93,7 +99,13 @@ Future<ProjectReport> auditProject(
   var resolution = 'syntax-only (resolution disabled)';
   AnalysisContextCollection? collection;
   if (resolve) {
-    if (File(p.join(root, '.dart_tool', 'package_config.json')).existsSync()) {
+    if (maxMemoryMb != null &&
+        (maxMemoryMb < _minResolveBudgetMb ||
+            readRssMb() >= (maxMemoryMb * 0.80).round())) {
+      resolution = 'syntax-only (memory budget ${maxMemoryMb}MB)';
+    } else if (File(
+      p.join(root, '.dart_tool', 'package_config.json'),
+    ).existsSync()) {
       try {
         collection = AnalysisContextCollection(includedPaths: [root]);
         resolution = 'resolved';
@@ -109,9 +121,11 @@ Future<ProjectReport> auditProject(
   final findings = <Finding>[];
   final skipped = <String>[];
   final parseErrors = <String, List<String>>{};
-  final sources = <String, String>{};
+  final importGraph = ImportGraphCollector(root);
   final navigation = <String, ({String path, int line})>{};
   var scannedLines = 0;
+  var processedFiles = 0;
+  var resolvedFiles = 0;
 
   for (final file in sorted) {
     final rel = p.posix.joinAll(p.split(p.relative(file, from: root)));
@@ -120,15 +134,29 @@ Future<ProjectReport> auditProject(
         skipped.add('$rel: larger than 2 MB');
         continue;
       }
+      processedFiles++;
+      if (collection != null &&
+          maxMemoryMb != null &&
+          processedFiles % _rssCheckInterval == 0 &&
+          readRssMb() >= (maxMemoryMb * 0.85).round()) {
+        await collection.dispose();
+        collection = null;
+        resolution =
+            'resolved (downgraded to syntax-only after $resolvedFiles files: '
+            'memory budget ${maxMemoryMb}MB reached)';
+      }
       final content = File(file).readAsStringSync();
-      sources[rel] = content;
+      importGraph.addFile(rel, content);
       ResolvedUnitResult? resolved;
       if (collection != null) {
         final result = await collection
             .contextFor(file)
             .currentSession
             .getResolvedUnit(file);
-        if (result is ResolvedUnitResult) resolved = result;
+        if (result is ResolvedUnitResult) {
+          resolved = result;
+          resolvedFiles++;
+        }
       }
       final audit = auditSource(
         rel,
@@ -171,7 +199,7 @@ Future<ProjectReport> auditProject(
     }
   }
 
-  findings.addAll(auditImportGraph(root, sources));
+  findings.addAll(importGraph.buildFindings());
 
   await collection?.dispose();
   findings.sort(Finding.compare);

@@ -45,6 +45,39 @@ jobs:
       - name: Test lifecycle behavior
         working-directory: examples/async_lifecycle
         run: flutter test --no-pub
+      - name: Smoke test POSIX installer and RAM-safe wrapper
+        if: runner.os != 'Windows'
+        shell: sh
+        run: |
+          sh -n install.sh
+          sh -n scripts/run-audit.sh
+          tmp_proj=$(mktemp -d "${TMPDIR:-/tmp}/flutter-rails-ci.XXXXXX")
+          trap 'rm -rf "$tmp_proj"' EXIT
+          ./install.sh --source . --project "$tmp_proj" --all --with-tool
+          test -f "$tmp_proj/.agents/skills/flutter-engineering-guardrails/SKILL.md"
+          test -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
+          test ! -d "$tmp_proj/.agents/skills/flutter-engineering-guardrails/assets"
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format json > /dev/null
+          ./install.sh --project "$tmp_proj" --uninstall
+          test ! -e "$tmp_proj/.agents/skills/flutter-engineering-guardrails"
+          test ! -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
+      - name: Smoke test Windows installer and RAM-safe wrapper
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tmpProj = Join-Path ([System.IO.Path]::GetTempPath()) ("flutter-rails-ci-" + [System.Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $tmpProj -Force | Out-Null
+          try {
+            .\install.ps1 -Source . -Project $tmpProj -All -WithTool
+            if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\SKILL.md")) { throw 'Missing canonical SKILL.md' }
+            if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\assets") { throw 'assets should be excluded' }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format json | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 exited $LASTEXITCODE" }
+            .\install.ps1 -Project $tmpProj -Uninstall
+            if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails") { throw 'Canonical dir was not removed' }
+          } finally {
+            if (Test-Path $tmpProj) { Remove-Item -LiteralPath $tmpProj -Recurse -Force }
+          }
 
   code-scanning:
     # SARIF upload needs security-events: write, which fork PRs do not get.

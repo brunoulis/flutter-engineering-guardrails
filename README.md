@@ -19,9 +19,21 @@ The skill uses `dart format`, `dart analyze`, `dart test` and, for Flutter packa
 
 ## Installation
 
-Start with [INSTALL.md](INSTALL.md) for folder or skills CLI installation, agent/scope selection and discovery checks. It separates installing the instructions from preparing the optional Dart tool. Dart-only projects do not require Flutter. The manual routes below remain available.
+Install with **one command** (no Node.js/npm required, ~350 KB lightweight payload, single canonical copy + symlinks/junctions for all detected AI harnesses, and live RAM detection). See [INSTALL.md](INSTALL.md) for all flags, memory profiles, supported harnesses, `npx skills` and manual installation.
 
-The root of this repository **is** the skill folder (it contains `SKILL.md`). Installing it means placing this folder, named `flutter-engineering-guardrails`, in your agent's skills directory. Replace `<repository-url>` with this repository's URL.
+**macOS / Linux / WSL:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.ps1 | iex
+```
+
+It auto-detects Claude Code, Codex/Antigravity (universal `~/.agents/skills`), Cursor, Gemini CLI, OpenCode, Windsurf, GitHub Copilot, Hermes Agent, Roo Code and Cline. Add `--project .` (or `$env:FLUTTER_RAILS_SCOPE="project"`) for a project-local install, `--agent <list>` to choose harnesses, `--with-tool` to prepare `tool/` lazily when free RAM >= 768 MB, and `--uninstall` to remove only managed files.
 
 ### Requirements
 
@@ -211,8 +223,12 @@ Pass only existing directories to the formatter and include `bin` for CLI change
 Rules no lint covers (undisposed controllers, controllers or futures created in `build`, Future-returning callbacks passed to Flutter `State.setState`, uncancelled `Timer.periodic`, mixed navigation APIs, file-wide suppressions, large files) are checked by the audit tool. Run it from the root of the Flutter project (`<skill>` is the folder where you installed the skill):
 
 ```bash
-dart run <skill>/tool/bin/flutter_rails_audit.dart --root .
-dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --path lib --path test --format json --output flutter-rails-audit.json
+# Recommended: RAM-safe wrapper (auto heap cap, nice priority, auto --no-resolve on low RAM)
+<skill>/scripts/run-audit.sh --root .
+<skill>/scripts/run-audit.sh --root . --path lib --path test --format json --output flutter-rails-audit.json
+
+# Direct invocation (also supports --low-memory and --max-memory-mb <MB>)
+dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --low-memory
 
 # CI: freeze today's debt once, then fail only on NEW P1+ findings; SARIF for PR annotations
 dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --write-baseline .rails-baseline.json
