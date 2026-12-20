@@ -57,7 +57,13 @@ jobs:
           test -f "$tmp_proj/.agents/skills/flutter-engineering-guardrails/SKILL.md"
           test -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
           test ! -d "$tmp_proj/.agents/skills/flutter-engineering-guardrails/assets"
+          test -x "$tmp_proj/.agents/skills/flutter-engineering-guardrails/bin/flutter_rails_audit"
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format json > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format agent > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format guardrails > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" rules --root examples/async_lifecycle > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" explain undisposed-controller > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" doctor --root examples/async_lifecycle > /dev/null
           ./install.sh --project "$tmp_proj" --uninstall
           test ! -e "$tmp_proj/.agents/skills/flutter-engineering-guardrails"
           test ! -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
@@ -71,8 +77,19 @@ jobs:
             .\install.ps1 -Source . -Project $tmpProj -All -WithTool
             if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\SKILL.md")) { throw 'Missing canonical SKILL.md' }
             if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\assets") { throw 'assets should be excluded' }
+            if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\bin\flutter_rails_audit.exe")) { throw 'Missing compiled AOT binary' }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format json | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format agent | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 agent exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format guardrails | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 guardrails exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" rules --root examples/async_lifecycle | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 rules exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" explain undisposed-controller | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 explain exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" doctor --root examples/async_lifecycle | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 doctor exited $LASTEXITCODE" }
             .\install.ps1 -Project $tmpProj -Uninstall
             if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails") { throw 'Canonical dir was not removed' }
           } finally {

@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
-RAM-safe PowerShell wrapper for tool/bin/flutter_rails_audit.dart.
+RAM-safe PowerShell wrapper for flutter_rails_audit (prefers compiled AOT binary in bin\).
 
 .DESCRIPTION
-Detects live available RAM, enforces Dart VM --old_gen_heap_size, refuses to
-launch Dart under critically low RAM, prepares tool dependencies lazily, and
-adds --no-resolve automatically on low-memory profiles unless overridden.
-All wrapper notices are written to stderr so stdout stays clean for JSON/SARIF.
+Detects live available RAM, prefers the fresh native AOT binary in bin\ when
+available, otherwise falls back to Dart VM with --old_gen_heap_size, refuses to
+launch under critically low RAM, prepares tool dependencies lazily, and adds
+--no-resolve automatically on low-memory profiles unless overridden.
+All wrapper notices are written to stderr so stdout stays clean for JSON/SARIF/agent.
 #>
 
 [CmdletBinding(PositionalBinding = $false)]
@@ -22,6 +23,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SkillDir = (Resolve-Path (Join-Path $ScriptDir '..')).Path
 $ToolDir = Join-Path $SkillDir 'tool'
 $AuditEntry = Join-Path $ToolDir 'bin\flutter_rails_audit.dart'
+$AotBin = Join-Path $SkillDir 'bin\flutter_rails_audit.exe'
 
 function Write-Notice {
   param([string]$Message)
@@ -33,6 +35,24 @@ function Clamp-Int {
   if ($Value -lt $Min) { return $Min }
   if ($Value -gt $Max) { return $Max }
   return $Value
+}
+
+function Test-AotFresh {
+  if ($env:FLUTTER_RAILS_NO_AOT -eq '1') { return $false }
+  if (-not (Test-Path -LiteralPath $AotBin)) { return $false }
+  $aotTime = (Get-Item -LiteralPath $AotBin).LastWriteTimeUtc
+  foreach ($candidate in @($AuditEntry, (Join-Path $ToolDir 'pubspec.lock'))) {
+    if ((Test-Path -LiteralPath $candidate) -and ((Get-Item -LiteralPath $candidate).LastWriteTimeUtc -gt $aotTime)) {
+      return $false
+    }
+  }
+  $srcDir = Join-Path $ToolDir 'lib\src'
+  if (Test-Path -LiteralPath $srcDir) {
+    foreach ($f in Get-ChildItem -LiteralPath $srcDir -Filter '*.dart' -File) {
+      if ($f.LastWriteTimeUtc -gt $aotTime) { return $false }
+    }
+  }
+  return $true
 }
 
 function Get-SystemMemoryMb {
@@ -81,7 +101,7 @@ function Get-MemoryProfile {
   }
 }
 
-if (-not (Test-Path -LiteralPath $AuditEntry)) {
+if (-not (Test-Path -LiteralPath $AuditEntry) -and -not (Test-Path -LiteralPath $AotBin)) {
   Write-Notice "Error: audit entry point not found at $AuditEntry"
   exit 1
 }
@@ -105,6 +125,7 @@ if ($env:FLUTTER_RAILS_PRINT_MEMORY -eq '1') {
   exit 0
 }
 
+$subcmd = if ($AuditArgs.Count -gt 0) { $AuditArgs[0] } else { '' }
 $hasHelp = $false
 $hasResolveFlag = $false
 $hasMaxMemFlag = $false
@@ -125,17 +146,39 @@ if (-not $hasHelp -and $env:FLUTTER_RAILS_FORCE_MEM -ne '1') {
   }
 }
 
-$dartCmd = Get-Command dart -ErrorAction SilentlyContinue
-if (-not $dartCmd) {
-  Write-Notice 'Error: dart SDK not found on PATH.'
-  Write-Notice "Fallback: run the rg / git grep patterns in $(Join-Path $SkillDir 'references\refactor-audit.md')."
-  exit 1
+$useAot = Test-AotFresh
+$dartCmd = $null
+if (-not $useAot) {
+  $dartCmd = Get-Command dart -ErrorAction SilentlyContinue
+  if (-not $dartCmd) {
+    Write-Notice 'Error: dart SDK not found on PATH.'
+    Write-Notice "Fallback: run the rg / git grep patterns in $(Join-Path $SkillDir 'references\refactor-audit.md')."
+    exit 1
+  }
 }
 
+$modeLabel = if ($useAot) { 'aot' } else { 'jit' }
 if ($mem.TotalMb -gt 0 -and $mem.AvailMb -gt 0) {
-  Write-Notice "[flutter-rails] RAM: $($mem.AvailMb) MB free / $($mem.TotalMb) MB total | profile=$($prof.Profile) | heap=$heapMb MB | recommended -j $($prof.RecommendedJobs)"
+  Write-Notice "[flutter-rails] RAM: $($mem.AvailMb) MB free / $($mem.TotalMb) MB total | profile=$($prof.Profile) | heap=$heapMb MB | recommended -j $($prof.RecommendedJobs) | mode=$modeLabel"
 } else {
-  Write-Notice "[flutter-rails] RAM: unknown | profile=$($prof.Profile) | heap=$heapMb MB | recommended -j $($prof.RecommendedJobs)"
+  Write-Notice "[flutter-rails] RAM: unknown | profile=$($prof.Profile) | heap=$heapMb MB | recommended -j $($prof.RecommendedJobs) | mode=$modeLabel"
+}
+
+$extraArgs = @() + $AuditArgs
+$skipMemFlags = $subcmd -in @('rules', 'explain', 'doctor', 'init')
+if (-not $hasHelp -and -not $skipMemFlags) {
+  if (-not $hasMaxMemFlag) {
+    $extraArgs += @('--max-memory-mb', "$heapMb")
+  }
+  if ($prof.Profile -eq 'low' -and -not $hasResolveFlag -and -not $hasLowMemFlag) {
+    Write-Notice '[flutter-rails] Low-memory profile: adding --no-resolve to avoid analyzer spikes.'
+    $extraArgs += '--no-resolve'
+  }
+}
+
+if ($useAot) {
+  & $AotBin @extraArgs
+  exit $LASTEXITCODE
 }
 
 $packageConfig = Join-Path $ToolDir '.dart_tool\package_config.json'
@@ -145,16 +188,6 @@ if (-not $hasHelp -and -not (Test-Path -LiteralPath $packageConfig)) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-$finalArgs = @("--old_gen_heap_size=$heapMb", $AuditEntry) + $AuditArgs
-if (-not $hasHelp) {
-  if (-not $hasMaxMemFlag) {
-    $finalArgs += @('--max-memory-mb', "$heapMb")
-  }
-  if ($prof.Profile -eq 'low' -and -not $hasResolveFlag -and -not $hasLowMemFlag) {
-    Write-Notice '[flutter-rails] Low-memory profile: adding --no-resolve to avoid analyzer spikes.'
-    $finalArgs += '--no-resolve'
-  }
-}
-
+$finalArgs = @("--old_gen_heap_size=$heapMb", $AuditEntry) + $extraArgs
 & $dartCmd.Source @finalArgs
 exit $LASTEXITCODE

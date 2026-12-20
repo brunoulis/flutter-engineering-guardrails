@@ -69,9 +69,11 @@ final class ProjectReport {
 
 /// Audits every non-generated `.dart` file under [scopeDirs] (absolute,
 /// already validated to be inside [root]). Read-only; symlinks are not
-/// followed. With [resolve], files are resolved when the package's
-/// dependencies are prepared (`.dart_tool/package_config.json`); otherwise, or
-/// if resolution fails, the audit falls back to syntax plus the class index.
+/// followed. When [explicitFiles] is supplied (e.g. `--changed`), only those
+/// files are audited and [scopeLabels] is recorded in the report. With
+/// [resolve], files are resolved when the package's dependencies are prepared
+/// (`.dart_tool/package_config.json`); otherwise, or if resolution fails, the
+/// audit falls back to syntax plus the class index.
 Future<ProjectReport> auditProject(
   String root,
   List<String> scopeDirs, {
@@ -81,15 +83,23 @@ Future<ProjectReport> auditProject(
   bool score = false,
   int? maxMemoryMb,
   int Function()? rssMbProvider,
+  List<String>? explicitFiles,
+  List<String>? scopeLabels,
 }) async {
   final readRssMb = rssMbProvider ?? currentRssMb;
   final files = <String>{};
-  for (final scope in scopeDirs) {
-    final entity = FileSystemEntity.typeSync(scope, followLinks: false);
-    if (entity == FileSystemEntityType.file) {
-      if (scope.endsWith('.dart') && !isGenerated(scope)) files.add(scope);
-    } else if (entity == FileSystemEntityType.directory) {
-      _walk(root, Directory(scope), files);
+  if (explicitFiles != null) {
+    for (final file in explicitFiles) {
+      if (file.endsWith('.dart') && !isGenerated(file)) files.add(file);
+    }
+  } else {
+    for (final scope in scopeDirs) {
+      final entity = FileSystemEntity.typeSync(scope, followLinks: false);
+      if (entity == FileSystemEntityType.file) {
+        if (scope.endsWith('.dart') && !isGenerated(scope)) files.add(scope);
+      } else if (entity == FileSystemEntityType.directory) {
+        _walk(root, Directory(scope), files);
+      }
     }
   }
   final sorted = files.toList()..sort();
@@ -103,9 +113,8 @@ Future<ProjectReport> auditProject(
         (maxMemoryMb < _minResolveBudgetMb ||
             readRssMb() >= (maxMemoryMb * 0.80).round())) {
       resolution = 'syntax-only (memory budget ${maxMemoryMb}MB)';
-    } else if (File(
-      p.join(root, '.dart_tool', 'package_config.json'),
-    ).existsSync()) {
+    } else if (File(p.join(root, '.dart_tool', 'package_config.json'))
+        .existsSync()) {
       try {
         collection = AnalysisContextCollection(includedPaths: [root]);
         resolution = 'resolved';
@@ -205,10 +214,12 @@ Future<ProjectReport> auditProject(
   findings.sort(Finding.compare);
   return ProjectReport(
     root: root,
-    scopes: [
-      for (final s in scopeDirs)
-        p.posix.joinAll(p.split(p.relative(s, from: root))),
-    ],
+    scopes:
+        scopeLabels ??
+        [
+          for (final s in scopeDirs)
+            p.posix.joinAll(p.split(p.relative(s, from: root))),
+        ],
     scannedFiles: sorted.length - skipped.length,
     scannedLines: scannedLines,
     findings: findings,

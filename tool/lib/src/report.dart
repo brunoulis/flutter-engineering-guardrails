@@ -130,6 +130,119 @@ String renderText(ProjectReport r, {BaselineDiff? diff}) {
   return s.toString();
 }
 
+String _excerpt(String text, int maxChars) {
+  final single = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (single.length <= maxChars) return single;
+  return '${single.substring(0, maxChars - 1)}…';
+}
+
+/// Compact output for coding agents: grouped by priority, rule, and file as
+/// `P1  rule path:lines -> minimal check`. P3 findings, detailed hits,
+/// Anti-Slop summary, and caveats appear only with [verbose].
+String renderAgent(
+  ProjectReport r, {
+  BaselineDiff? diff,
+  String? failOn,
+  int limit = 10,
+  bool verbose = false,
+  String? rulesReminder,
+}) {
+  final s = StringBuffer()
+    ..writeln(
+      'flutter_rails_audit ${r.root} [${r.scopes.join(', ')}]: '
+      '${r.scannedFiles} files, ${r.scannedLines} lines, types=${r.resolution}',
+    );
+  if (rulesReminder != null && rulesReminder.isNotEmpty) {
+    s.writeln(rulesReminder);
+  }
+  final active = diff?.added ?? r.findings;
+  final knownCount = diff?.known.length ?? 0;
+
+  final counts = <String, int>{};
+  final groups = <(String, String, String), List<Finding>>{};
+  var unlistedP3 = 0;
+
+  for (final f in active) {
+    counts[f.priority] = (counts[f.priority] ?? 0) + 1;
+    if (!verbose && f.priority == 'P3') {
+      unlistedP3++;
+      continue;
+    }
+    groups.putIfAbsent((f.priority, f.rule, f.path), () => []).add(f);
+  }
+
+  final sortedPriorities = counts.keys.toList()..sort();
+  final summaryParts = <String>[
+    if (sortedPriorities.isEmpty)
+      'none'
+    else
+      sortedPriorities.map((k) => '${counts[k]} $k').join(', '),
+    if (knownCount > 0) '$knownCount baseline not listed',
+    if (unlistedP3 > 0) '$unlistedP3 P3 not listed (--verbose)',
+  ];
+  s.writeln('findings: ${summaryParts.join('; ')}');
+
+  final keys = groups.keys.toList()
+    ..sort((a, b) {
+      final c1 = a.$1.compareTo(b.$1);
+      if (c1 != 0) return c1;
+      final c2 = a.$2.compareTo(b.$2);
+      if (c2 != 0) return c2;
+      return a.$3.compareTo(b.$3);
+    });
+
+  for (final key in keys.take(limit)) {
+    final hits = groups[key]!;
+    final lines = hits.map((f) => f.line).toList()..sort();
+    final shownLines = lines.take(8).join(',');
+    final more = lines.length > 8 ? ' (+${lines.length - 8})' : '';
+    final fix = verbose ? hits.first.check : _excerpt(hits.first.check, 110);
+    s.writeln(
+      '${key.$1.padRight(3)} ${key.$2} ${key.$3}:$shownLines$more -> $fix',
+    );
+    if (verbose) {
+      for (final h in hits) {
+        s.writeln('    ${h.line}: ${h.title} | ${h.evidence}');
+      }
+    }
+  }
+  if (keys.length > limit) {
+    s.writeln('... ${keys.length - limit} more group(s); raise --limit');
+  }
+  if (r.parseErrors.isNotEmpty) {
+    final shown = r.parseErrors.keys.take(5).join(', ');
+    final more = r.parseErrors.length > 5
+        ? ', +${r.parseErrors.length - 5} more'
+        : '';
+    s.writeln('parse-errors: ${r.parseErrors.length} file(s) ($shown$more)');
+  }
+  if (r.skipped.isNotEmpty && verbose) {
+    s.writeln('skipped: ${r.skipped.join('; ')}');
+  }
+  if (failOn != null) {
+    final failed = active.any((f) => f.priority.compareTo(failOn) <= 0);
+    s.writeln('fail-on $failOn: ${failed ? 'FAIL' : 'PASS'}');
+  }
+  if (verbose) {
+    final slop = r.slop;
+    if (slop != null) {
+      s.writeln(
+        'Anti-Slop Score (3 = no evidence ... 0 = 10+; N/E = not evaluated; not summed):',
+      );
+      for (final d in slop.dimensions) {
+        s.writeln(
+          '  ${d.name}: ${d.grade ?? 'N/E'}${d.note == null ? '' : ' - ${d.note}'}',
+        );
+      }
+    }
+    s.writeln('caveats:');
+    for (final c in caveats) {
+      s.writeln('  - $c');
+    }
+  }
+  return s.toString();
+}
+
 const _sarifLevel = {'P0': 'error', 'P1': 'error', 'P2': 'warning'};
 
 /// SARIF 2.1.0, one result per finding. With [diff], `baselineState` is
@@ -180,5 +293,92 @@ String renderSarif(ProjectReport r, {BaselineDiff? diff}) {
         ],
       },
     ],
+  });
+}
+
+/// Optional shared family export conforming to
+/// `contracts/guardrails-report.schema.json` (schemaVersion 1.0.0).
+String renderGuardrailsJson(ProjectReport r, {String? changedBase}) {
+  final omissions = <Map<String, Object?>>[];
+  if (changedBase != null) {
+    omissions.add({
+      'path': r.root,
+      'reason': 'incremental --changed scope against $changedBase',
+    });
+  }
+  if (r.scannedFiles == 0) {
+    omissions.add({'path': r.root, 'reason': 'no Dart source files inspected'});
+  }
+  for (final entry in r.parseErrors.entries) {
+    omissions.add({
+      'path': entry.key,
+      'reason': 'parse error: ${entry.value.first}',
+    });
+  }
+  for (final entry in r.skipped) {
+    final idx = entry.indexOf(':');
+    final skipPath = idx > 0 ? entry.substring(0, idx).trim() : r.root;
+    final skipReason = idx > 0 ? entry.substring(idx + 1).trim() : entry;
+    omissions.add({'path': skipPath, 'reason': 'skipped: $skipReason'});
+  }
+  final complete = omissions.isEmpty;
+  final sourceStatus = r.scannedFiles == 0 || r.parseErrors.isNotEmpty
+      ? 'UNVERIFIED'
+      : 'PASS';
+
+  return const JsonEncoder.withIndent('  ').convert({
+    'schemaVersion': '1.0.0',
+    'producer': {
+      'skill': 'flutter-engineering-guardrails',
+      'skillVersion': '1.2.0',
+      'tool': 'flutter_rails_audit',
+      'toolVersion': '2.1.0',
+    },
+    'scope': {
+      'root': r.root,
+      'revision': null,
+      'filesInspected': r.scannedFiles,
+      'complete': complete,
+      'omissions': omissions,
+    },
+    'analysisStatus': complete ? 'COMPLETE' : 'INCOMPLETE',
+    'findings': [
+      for (final f in r.findings)
+        {
+          'ruleId': f.rule,
+          'severity': f.priority,
+          'originalSeverity': f.priority,
+          'confidence': 'heuristic',
+          'message': f.title,
+          'locations': [
+            {'path': f.path, 'line': f.line < 1 ? 1 : f.line, 'column': null},
+          ],
+          'evidence': [
+            {'kind': 'source', 'text': f.evidence},
+            {'kind': 'note', 'text': 'basis: ${f.basis}'},
+          ],
+          'minimalFix': f.check,
+          'disposition': 'REVIEW',
+        },
+    ],
+    'checks': [
+      {
+        'id': 'source-audit',
+        'status': sourceStatus,
+        'command': null,
+        'reason':
+            '${r.scannedFiles} file(s), ${r.scannedLines} line(s), '
+            'types=${r.resolution}',
+        'counts': null,
+      },
+      {
+        'id': 'runtime-tests',
+        'status': 'UNVERIFIED',
+        'command': null,
+        'reason': 'flutter_rails_audit does not execute target runtime tests',
+        'counts': null,
+      },
+    ],
+    'measurements': <Object?>[],
   });
 }

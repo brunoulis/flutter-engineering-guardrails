@@ -541,7 +541,7 @@ if [ "$dry_run" -eq 1 ]; then
     fi
   done
   if [ "$with_tool" -eq 1 ]; then
-    printf '  [dry-run] prepare tool/ dependencies (dart pub get --enforce-lockfile) if Dart exists and RAM >= %d MB\n' "$MIN_TOOL_AVAIL_MB"
+    printf '  [dry-run] prepare tool/ dependencies and compile AOT binary into bin/ if Dart exists and RAM >= %d MB\n' "$MIN_TOOL_AVAIL_MB"
   fi
   exit 0
 fi
@@ -713,6 +713,17 @@ if [ "$with_tool" -eq 1 ]; then
     printf 'Preparing audit tool dependencies (heap=%d MB)...\n' "$heap_mb"
     if [ -f "$canonical_dir/tool/pubspec.yaml" ]; then
       dart --old_gen_heap_size="$heap_mb" pub get --directory "$canonical_dir/tool" --enforce-lockfile
+      mkdir -p "$canonical_dir/bin"
+      if [ -f "$canonical_dir/tool/bin/flutter_rails_audit.dart" ]; then
+        printf 'Compiling native AOT binary -> %s/bin/flutter_rails_audit ...\n' "$canonical_dir"
+        if dart compile exe "$canonical_dir/tool/bin/flutter_rails_audit.dart" -o "$canonical_dir/bin/flutter_rails_audit"; then
+          chmod +x "$canonical_dir/bin/flutter_rails_audit"
+          printf 'Compiled native AOT binary -> %s/bin/flutter_rails_audit\n' "$canonical_dir"
+        else
+          rm -f "$canonical_dir/bin/flutter_rails_audit"
+          printf 'Warning: AOT compilation failed; wrapper will fall back to dart run.\n' >&2
+        fi
+      fi
     fi
   fi
 fi

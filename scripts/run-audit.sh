@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# RAM-safe wrapper for tool/bin/flutter_rails_audit.dart.
-# All wrapper notices go to stderr so stdout stays clean for JSON/SARIF output.
+# RAM-safe wrapper for flutter_rails_audit (prefers compiled AOT binary in bin/).
+# All wrapper notices go to stderr so stdout stays clean for JSON/SARIF/agent output.
 
 CRITICAL_AVAIL_MB=384
 
@@ -19,11 +19,32 @@ esac
 skill_dir=$(resolve_dir "$script_dir/..")
 tool_dir="$skill_dir/tool"
 audit_entry="$tool_dir/bin/flutter_rails_audit.dart"
+aot_bin="$skill_dir/bin/flutter_rails_audit"
 
-if [ ! -f "$audit_entry" ]; then
+if [ ! -f "$audit_entry" ] && [ ! -x "$aot_bin" ]; then
   printf 'Error: audit entry point not found at %s\n' "$audit_entry" >&2
   exit 1
 fi
+
+is_aot_fresh() {
+  [ "${FLUTTER_RAILS_NO_AOT:-0}" != "1" ] || return 1
+  [ -x "$aot_bin" ] || return 1
+  if [ -f "$audit_entry" ] && [ "$audit_entry" -nt "$aot_bin" ]; then
+    return 1
+  fi
+  if [ -f "$tool_dir/pubspec.lock" ] && [ "$tool_dir/pubspec.lock" -nt "$aot_bin" ]; then
+    return 1
+  fi
+  if [ -d "$tool_dir/lib/src" ]; then
+    for src in "$tool_dir/lib/src"/*.dart; do
+      [ -e "$src" ] || continue
+      if [ "$src" -nt "$aot_bin" ]; then
+        return 1
+      fi
+    done
+  fi
+  return 0
+}
 
 detect_memory() {
   total_mb=0
@@ -133,7 +154,9 @@ if [ -n "${FLUTTER_RAILS_MAX_MEM_MB:-}" ]; then
   heap_mb=$FLUTTER_RAILS_MAX_MEM_MB
 fi
 
-# Inspect user arguments so we never override explicit flags.
+# Inspect subcommand and user arguments so we never override explicit flags or
+# pass audit-only flags to `rules`.
+subcmd=${1:-}
 has_help=0
 has_resolve_flag=0
 has_max_mem_flag=0
@@ -165,7 +188,12 @@ if [ "$has_help" -eq 0 ] && [ "${FLUTTER_RAILS_FORCE_MEM:-0}" != "1" ]; then
   fi
 fi
 
-if ! command -v dart >/dev/null 2>&1; then
+use_aot=0
+if is_aot_fresh; then
+  use_aot=1
+fi
+
+if [ "$use_aot" -eq 0 ] && ! command -v dart >/dev/null 2>&1; then
   printf 'Error: dart SDK not found on PATH.\n' >&2
   printf 'Fallback: run the rg / git grep patterns in %s/references/refactor-audit.md.\n' \
     "$skill_dir" >&2
@@ -173,23 +201,21 @@ if ! command -v dart >/dev/null 2>&1; then
 fi
 
 if [ "$total_mb" -gt 0 ] && [ "$avail_mb" -gt 0 ]; then
-  printf '[flutter-rails] RAM: %d MB free / %d MB total | profile=%s | heap=%d MB | recommended -j %d\n' \
-    "$avail_mb" "$total_mb" "$mem_profile" "$heap_mb" "$recommended_jobs" >&2
+  printf '[flutter-rails] RAM: %d MB free / %d MB total | profile=%s | heap=%d MB | recommended -j %d | mode=%s\n' \
+    "$avail_mb" "$total_mb" "$mem_profile" "$heap_mb" "$recommended_jobs" \
+    "$([ "$use_aot" -eq 1 ] && printf 'aot' || printf 'jit')" >&2
 else
-  printf '[flutter-rails] RAM: unknown | profile=%s | heap=%d MB | recommended -j %d\n' \
-    "$mem_profile" "$heap_mb" "$recommended_jobs" >&2
+  printf '[flutter-rails] RAM: unknown | profile=%s | heap=%d MB | recommended -j %d | mode=%s\n' \
+    "$mem_profile" "$heap_mb" "$recommended_jobs" \
+    "$([ "$use_aot" -eq 1 ] && printf 'aot' || printf 'jit')" >&2
 fi
 
-# Lazy dependency preparation (only when missing and not merely requesting --help).
-if [ "$has_help" -eq 0 ] && [ ! -f "$tool_dir/.dart_tool/package_config.json" ]; then
-  printf '[flutter-rails] Preparing tool dependencies (dart pub get --enforce-lockfile)...\n' >&2
-  dart --old_gen_heap_size="$heap_mb" pub get --directory "$tool_dir" --enforce-lockfile >&2
-fi
-
-# Build extra arguments without mutating caller's flags.
-set -- --old_gen_heap_size="$heap_mb" "$audit_entry" "$@"
-
-if [ "$has_help" -eq 0 ]; then
+# Append audit/gate memory flags only when applicable (never for metadata subcommands or `--help`).
+case "$subcmd" in
+  rules|explain|doctor|init) skip_mem_flags=1 ;;
+  *) skip_mem_flags=0 ;;
+esac
+if [ "$has_help" -eq 0 ] && [ "$skip_mem_flags" -eq 0 ]; then
   if [ "$has_max_mem_flag" -eq 0 ]; then
     set -- "$@" --max-memory-mb "$heap_mb"
   fi
@@ -199,6 +225,20 @@ if [ "$has_help" -eq 0 ]; then
   fi
 fi
 
+if [ "$use_aot" -eq 1 ]; then
+  if command -v nice >/dev/null 2>&1; then
+    exec nice -n 10 "$aot_bin" "$@"
+  fi
+  exec "$aot_bin" "$@"
+fi
+
+# Lazy dependency preparation (only when missing and not merely requesting --help).
+if [ "$has_help" -eq 0 ] && [ ! -f "$tool_dir/.dart_tool/package_config.json" ]; then
+  printf '[flutter-rails] Preparing tool dependencies (dart pub get --enforce-lockfile)...\n' >&2
+  dart --old_gen_heap_size="$heap_mb" pub get --directory "$tool_dir" --enforce-lockfile >&2
+fi
+
+set -- --old_gen_heap_size="$heap_mb" "$audit_entry" "$@"
 if command -v nice >/dev/null 2>&1; then
   exec nice -n 10 dart "$@"
 fi

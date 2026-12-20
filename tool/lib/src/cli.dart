@@ -5,8 +5,14 @@ import 'package:path/path.dart' as p;
 
 import 'audit_project.dart';
 import 'baseline.dart';
+import 'doctor_cmd.dart';
+import 'explain_cmd.dart';
+import 'gate.dart';
+import 'git_scope.dart';
+import 'init_cmd.dart';
 import 'project_rules.dart';
 import 'report.dart';
+import 'rules_cmd.dart';
 
 const _exitOk = 0;
 const _exitFindings = 1;
@@ -27,11 +33,31 @@ final _parser = ArgParser()
     defaultsTo: ['lib'],
     help: 'Directory or file to audit, relative to --root (repeatable).',
   )
+  ..addFlag(
+    'changed',
+    negatable: false,
+    help: 'Audit only .dart files changed against HEAD (plus untracked files).',
+  )
+  ..addOption(
+    'changed-base',
+    help: 'Audit only .dart files changed against Git revision REF.',
+  )
   ..addOption(
     'format',
     abbr: 'f',
-    allowed: ['text', 'json', 'sarif'],
+    allowed: ['text', 'agent', 'json', 'sarif', 'guardrails'],
     defaultsTo: 'text',
+  )
+  ..addOption(
+    'limit',
+    defaultsTo: '10',
+    help: 'Maximum finding groups shown in --format agent.',
+  )
+  ..addFlag(
+    'verbose',
+    abbr: 'v',
+    negatable: false,
+    help: 'Include P3 findings, hit details, and caveats in --format agent.',
   )
   ..addOption(
     'output',
@@ -94,12 +120,56 @@ final _parser = ArgParser()
   ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this help.');
 
 String get usage =>
-    'Usage: dart run flutter_rails_audit [options]\n\n'
-    'Read-only structural audit for Flutter/Dart code. Reports leads for '
-    'guardrail rules that analyzer lints do not cover.\n\n${_parser.usage}';
+    'Usage: flutter_rails_audit [audit|gate|rules|explain|doctor|init] [options]\n\n'
+    'Read-only structural audit, executable gate, rules, playbooks, and '
+    'project setup for Dart and Flutter.\n\n'
+    'Subcommands:\n'
+    '  audit    Structural audit (default when no subcommand is given)\n'
+    '  gate     Done-check: format, analyze, test, unfinished, audit, test-count\n'
+    '  rules    Read or append project rules in dart/RULES.md\n'
+    '  explain  Show the playbook for one rule (or list all rules)\n'
+    '  doctor   Check toolchain, Git, config and baseline readiness\n'
+    '  init     Generate a validated .flutter-rails.yaml for this package\n\n'
+    'Audit options:\n${_parser.usage}';
 
-/// Runs the audit. Returns the process exit code; never calls `exit`.
+/// Runs the CLI. Returns the process exit code; never calls `exit`.
+/// Existing flag-only invocations continue to run the audit command.
 Future<int> runCli(
+  List<String> arguments, {
+  required StringSink out,
+  required StringSink err,
+  ProcessRunner? gateRunner,
+}) async {
+  if (arguments.isNotEmpty) {
+    final first = arguments.first;
+    if (first == 'rules') {
+      return runRulesCli(arguments.sublist(1), out: out, err: err);
+    }
+    if (first == 'explain') {
+      return runExplainCli(arguments.sublist(1), out: out, err: err);
+    }
+    if (first == 'doctor') {
+      return runDoctorCli(arguments.sublist(1), out: out, err: err);
+    }
+    if (first == 'init') {
+      return runInitCli(arguments.sublist(1), out: out, err: err);
+    }
+    if (first == 'gate') {
+      return runGateCli(
+        arguments.sublist(1),
+        out: out,
+        err: err,
+        runner: gateRunner,
+      );
+    }
+    if (first == 'audit') {
+      return _runAuditCli(arguments.sublist(1), out: out, err: err);
+    }
+  }
+  return _runAuditCli(arguments, out: out, err: err);
+}
+
+Future<int> _runAuditCli(
   List<String> arguments, {
   required StringSink out,
   required StringSink err,
@@ -129,6 +199,10 @@ Future<int> runCli(
   if (largeFileLines == null || largeFileLines < 1) {
     return usageError('--large-file-lines must be a positive integer.');
   }
+  final limit = int.tryParse(args.option('limit')!);
+  if (limit == null || limit < 1) {
+    return usageError('--limit must be a positive integer.');
+  }
 
   final maxMemArg = args.option('max-memory-mb');
   int? maxMemoryMb;
@@ -142,6 +216,16 @@ Future<int> runCli(
   final resolve = lowMemory ? false : args.flag('resolve');
   if (lowMemory) maxMemoryMb ??= 512;
 
+  final changedFlag = args.flag('changed');
+  final changedBaseArg = args.option('changed-base');
+  final changedBase = changedBaseArg ?? (changedFlag ? 'HEAD' : null);
+  final writeBaseline = args.option('write-baseline');
+  if (changedBase != null && writeBaseline != null) {
+    return usageError(
+      'cannot combine --changed/--changed-base with --write-baseline.',
+    );
+  }
+
   final rootArg = args.option('root')!;
   if (!Directory(rootArg).existsSync()) {
     return usageError('--root is not an existing directory: $rootArg');
@@ -149,20 +233,38 @@ Future<int> runCli(
   final root = p.normalize(Directory(rootArg).resolveSymbolicLinksSync());
 
   final scopes = <String>[];
-  for (final scope in args.multiOption('path')) {
-    final joined = p.join(root, scope);
-    if (FileSystemEntity.typeSync(joined) == FileSystemEntityType.notFound) {
-      return usageError('--path does not exist: $joined');
+  final validatePaths = changedBase == null || args.wasParsed('path');
+  if (validatePaths) {
+    for (final scope in args.multiOption('path')) {
+      final joined = p.join(root, scope);
+      if (FileSystemEntity.typeSync(joined) == FileSystemEntityType.notFound) {
+        return usageError('--path does not exist: $joined');
+      }
+      final resolved = p.normalize(
+        FileSystemEntity.isDirectorySync(joined)
+            ? Directory(joined).resolveSymbolicLinksSync()
+            : File(joined).resolveSymbolicLinksSync(),
+      );
+      if (!p.equals(resolved, root) && !p.isWithin(root, resolved)) {
+        return usageError('--path escapes --root: $scope');
+      }
+      scopes.add(resolved);
     }
-    final resolved = p.normalize(
-      FileSystemEntity.isDirectorySync(joined)
-          ? Directory(joined).resolveSymbolicLinksSync()
-          : File(joined).resolveSymbolicLinksSync(),
-    );
-    if (!p.equals(resolved, root) && !p.isWithin(root, resolved)) {
-      return usageError('--path escapes --root: $scope');
+  }
+
+  List<String>? explicitFiles;
+  List<String>? scopeLabels;
+  if (changedBase != null) {
+    try {
+      explicitFiles = await gitChangedDartFiles(
+        root,
+        base: changedBase,
+        withinScopes: args.wasParsed('path') ? scopes : null,
+      );
+    } on FormatException catch (e) {
+      return usageError(e.message);
     }
-    scopes.add(resolved);
+    scopeLabels = ['changed($changedBase)'];
   }
 
   ProjectRules? rules;
@@ -183,6 +285,8 @@ Future<int> runCli(
     resolve: resolve,
     score: args.flag('score'),
     maxMemoryMb: maxMemoryMb,
+    explicitFiles: explicitFiles,
+    scopeLabels: scopeLabels,
   );
 
   BaselineDiff? diff;
@@ -199,7 +303,6 @@ Future<int> runCli(
       return usageError('$baselinePath: ${e.message}');
     }
   }
-  final writeBaseline = args.option('write-baseline');
   if (writeBaseline != null) {
     try {
       final file = File(writeBaseline);
@@ -224,6 +327,15 @@ Future<int> runCli(
   final text = switch (args.option('format')) {
     'json' => renderJson(report, diff: diff),
     'sarif' => renderSarif(report, diff: diff),
+    'guardrails' => renderGuardrailsJson(report, changedBase: changedBase),
+    'agent' => renderAgent(
+      report,
+      diff: diff,
+      failOn: failOn,
+      limit: limit,
+      verbose: args.flag('verbose'),
+      rulesReminder: projectRulesReminder(root),
+    ),
     _ => renderText(report, diff: diff),
   };
 

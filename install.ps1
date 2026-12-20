@@ -505,6 +505,22 @@ try {
       if (Test-Path -LiteralPath (Join-Path $toolDir 'pubspec.yaml')) {
         Write-Host "Preparing audit tool dependencies (heap=$heapMb MB)..."
         & $dartCmd.Source "--old_gen_heap_size=$heapMb" pub get --directory $toolDir --enforce-lockfile
+        $binDir = Join-Path $canonicalDir 'bin'
+        $entryFile = Join-Path $toolDir 'bin\flutter_rails_audit.dart'
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $entryFile)) {
+          if (-not (Test-Path -LiteralPath $binDir)) {
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+          }
+          $aotExe = Join-Path $binDir 'flutter_rails_audit.exe'
+          Write-Host "Compiling native AOT binary -> $aotExe ..."
+          & $dartCmd.Source compile exe $entryFile -o $aotExe
+          if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $aotExe)) {
+            Write-Host "Compiled native AOT binary -> $aotExe"
+          } else {
+            if (Test-Path -LiteralPath $aotExe) { Remove-Item -LiteralPath $aotExe -Force -ErrorAction SilentlyContinue }
+            [Console]::Error.WriteLine('Warning: AOT compilation failed; wrapper will fall back to dart run.')
+          }
+        }
       }
     }
   }

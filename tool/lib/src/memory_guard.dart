@@ -38,10 +38,7 @@ MemorySnapshot? readSystemMemory() {
       }
       if (availKb == 0) availKb = freeKb + buffersKb + cachedKb;
       if (totalKb <= 0) return null;
-      return MemorySnapshot(
-        totalMb: totalKb ~/ 1024,
-        availMb: availKb ~/ 1024,
-      );
+      return MemorySnapshot(totalMb: totalKb ~/ 1024, availMb: availKb ~/ 1024);
     }
     if (Platform.isMacOS) {
       final totalRes = Process.runSync('sysctl', const ['-n', 'hw.memsize']);

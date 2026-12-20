@@ -67,7 +67,7 @@ Project paths are relative to the **consuming project**, not this source reposit
 | `--agent <csv>` / `-Agent <csv>` | Target specific harnesses (repeatable) |
 | `--all` / `-All` | Link/junction all supported harnesses |
 | `--copy` / `-Copy` | Copy files into each harness instead of symlinking/junctioning |
-| `--with-tool` / `-WithTool` | Run `dart pub get --enforce-lockfile` in `tool/` if Dart is present and free RAM >= 768 MB |
+| `--with-tool` / `-WithTool` | Run `dart pub get --enforce-lockfile` in `tool/` and compile the native AOT binary into `bin/` (if Dart is present and free RAM >= 768 MB; falls back to JIT `dart run` if compilation fails) |
 | `--max-memory-mb <MB>` / `-MaxMemoryMb <MB>` | Override detected Dart VM heap budget (>= 64) |
 | `--ref <ref>` / `-Ref <ref>` | Branch, tag, or commit to fetch (default: `main`) |
 | `--source <dir>` / `-Source <dir>` | Install from a local directory (offline/CI) |
@@ -90,7 +90,7 @@ Both installers and the bundled audit wrapper scripts (`scripts/run-audit.sh` an
 - **During audit:** run the wrapper instead of raw `dart run`:
   - POSIX: `<skill>/scripts/run-audit.sh --root <project> [options]`
   - Windows: `<skill>\scripts\run-audit.ps1 --root <project> [options]`
-  - The wrapper enforces `--old_gen_heap_size`, lowers CPU priority (`nice -n 10` on POSIX), refuses to start Dart below 384 MB free RAM (exit `75`, pointing to `rg`/`git grep` fallbacks), keeps all notices on `stderr` so `--format json` / `--format sarif` stdout stays valid, and passes `--max-memory-mb` so `flutter_rails_audit` downgrades from resolved analysis to syntax-only if RSS crosses the soft budget.
+  - The wrapper prefers a fresh native AOT binary in `bin/` (no JIT startup cost), falls back to `--old_gen_heap_size` JIT execution, lowers CPU priority (`nice -n 10` on POSIX), refuses to start below 384 MB free RAM (exit `75`, pointing to `rg`/`git grep` fallbacks), keeps all notices on `stderr` so `--format json` / `--format sarif` / `--format agent` stdout stays valid, and passes `--max-memory-mb` (except for `rules`, `explain`, `doctor`, `init`, and `--help`) so `flutter_rails_audit` downgrades from resolved analysis to syntax-only if RSS crosses the soft budget.
 
 ## Alternative A: skills CLI
 

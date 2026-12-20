@@ -157,13 +157,41 @@ dart fix --dry-run
 `flutter_rails_audit` parses every non-generated `.dart` file with `package:analyzer` so it understands class ownership and disposal rather than matching raw text. When the package has resolved dependencies (`.dart_tool/package_config.json`) it resolves types (`--no-resolve` forces syntax-only); `--score` adds the per-dimension Anti-Slop Score (not summed). It is strictly read-only and never edits the audited project.
 
 ```sh
-# Recommended RAM-safe wrapper
-<skill>/scripts/run-audit.sh --root .
+# Recommended RAM-safe wrapper (prefers compiled AOT binary in bin/)
+<skill>/scripts/run-audit.sh --root . --format agent
+<skill>/scripts/run-audit.sh --root . --changed --format agent
 <skill>/scripts/run-audit.sh --root . --path lib --path test --format json --output flutter-rails-audit.json
+
+# Executable done-check (format, analyze, test, UnimplementedError, audit, test-count ratchet)
+<skill>/scripts/run-audit.sh gate --root .
+<skill>/scripts/run-audit.sh gate --root . --repeat 3 --skip format
+
+# Project rules learned from user corrections (stored in dart/RULES.md)
+<skill>/scripts/run-audit.sh rules --root .
+<skill>/scripts/run-audit.sh rules --root . --add "Return typed errors instead of dynamic."
+
+# Rule playbooks, environment diagnostics, and project config setup
+<skill>/scripts/run-audit.sh explain undisposed-controller
+<skill>/scripts/run-audit.sh doctor --root .
+<skill>/scripts/run-audit.sh init --root . --dry-run
+
+# Optional shared family report export (contracts/guardrails-report.schema.json)
+<skill>/scripts/run-audit.sh --root . --format guardrails --output report.json
 
 # Direct invocation (also supports --low-memory and --max-memory-mb <MB>)
 dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --low-memory
 ```
+
+**Fast incremental loop & agent output:**
+- `--format agent` emits compact grouped findings (`P1  rule path:lines -> minimal check`), hides `P3` items unless `--verbose` is passed, shows a one-line `rules:` reminder when `dart/RULES.md` exists, and prints a `fail-on` verdict.
+- `--format guardrails` exports the shared family v1 schema ([contracts/README.md](contracts/README.md)); empty scopes, parse errors, skipped files, and incremental `--changed` runs report `INCOMPLETE` with explicit omissions, and `runtime-tests` stays `UNVERIFIED`.
+- `--changed` / `--changed-base REF` scans only non-generated `.dart` files changed against `REF` (default `HEAD`, including untracked files and unborn `HEAD`). It cannot be combined with `--write-baseline`.
+- `gate` enforces `format`, `analyze`, `test` (with `--repeat N` intermittent detection), `source` parsing, AST `UnimplementedError` detection (`unfinished`), `audit`, and a `test-count` ratchet backed by `.flutter-guardrails/gate-baseline.json` (merged with `HEAD`) plus 3-change `stalled:` detection (`.flutter-guardrails/gate-history.jsonl`).
+- `rules` manages `- ` bullets in `dart/RULES.md` (with `--add` deduplication and `text`/`json` output).
+- `explain` lists every rule or prints one rule's full playbook (*why*, *keep*, *minimal*, *structural*, *verify*).
+- `doctor` checks the auditor runtime mode (`aot`/`jit`), Dart, Flutter, Git, `ripgrep`, `pubspec.yaml`, `.flutter-rails.yaml`, baseline, and rules.
+- `init` generates a validated `.flutter-rails.yaml` tailored to pure Dart vs Flutter packages (`--dry-run`, `--force`).
+- Existing flag-only invocations (`flutter_rails_audit --root . --format json`) remain fully backwards-compatible.
 
 ### Rules checked
 
@@ -205,7 +233,7 @@ Both installers and the audit wrappers (`scripts/run-audit.sh`, `scripts/run-aud
 | `medium` | `2048–6143 MB` free and total `> 8192 MB` | 512–1024 MB | On | 2 |
 | `high` | Free `>= 6144 MB` and total `> 8192 MB` | 1024–2048 MB | On | 4 |
 
-The wrapper enforces `--old_gen_heap_size`, lowers CPU priority (`nice -n 10` on POSIX), refuses to start Dart below 384 MB free RAM (exit `75`, pointing to `rg`/`git grep` fallbacks), keeps all notices on `stderr` so JSON/SARIF `stdout` stays valid, and passes `--max-memory-mb` so `flutter_rails_audit` downgrades from resolved analysis to syntax-only if RSS crosses the soft budget.
+The wrapper prefers a fresh native AOT binary at `bin/flutter_rails_audit[.exe]` (compiled automatically by `--with-tool`, skipping JIT startup overhead) and falls back to `dart --old_gen_heap_size=...` otherwise. It lowers CPU priority (`nice -n 10` on POSIX), refuses to start below 384 MB free RAM (exit `75`, pointing to `rg`/`git grep` fallbacks), keeps all notices on `stderr` so JSON/SARIF/agent `stdout` stays valid, and passes `--max-memory-mb` so `flutter_rails_audit` downgrades from resolved analysis to syntax-only if RSS crosses the soft budget (skipped for `rules` and `--help`).
 
 ## Repository Map
 
@@ -222,12 +250,12 @@ The wrapper enforces `--old_gen_heap_size`, lowers CPU priority (`nice -n 10` on
 
 ## Validation
 
-On **Flutter 3.50.0** in debug widget tests, three callbacks in [the regression fixture](examples/async_lifecycle/test/set_state_callback_test.dart) trigger the framework's Future-result assertion. A synchronous update after awaited work and a separate asynchronous API named `setState` both succeed. With the example's locked dependencies resolved, the auditor reports just the three failing calls; in syntax-only mode it reports the inline async closure as a lead.
+On **Flutter 3.50.0+** in debug widget tests, three callbacks in [the regression fixture](examples/async_lifecycle/test/set_state_callback_test.dart) trigger the framework's Future-result assertion. A synchronous update after awaited work and a separate asynchronous API named `setState` both succeed. [The runtime leak fixture](examples/async_lifecycle/test/controller_leak_test.dart) uses `leak_tracker_flutter_testing` to prove that a properly disposed `TextEditingController` passes leak-free while an undisposed one is caught at runtime (matching `flutter_rails_audit`'s static `undisposed-controller` lead).
 
 Repeat from the repository root after resolving tool and example dependencies:
 
 ```sh
-(cd examples/async_lifecycle && flutter test --no-pub test/set_state_callback_test.dart)
+(cd examples/async_lifecycle && flutter test --no-pub)
 dart run tool/bin/flutter_rails_audit.dart --root examples/async_lifecycle --path test/set_state_callback_test.dart --format json
 ```
 
