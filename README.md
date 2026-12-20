@@ -1,25 +1,47 @@
-<p align="center">
-  <img src="assets/logo.gif" alt="Flutter Engineering Guardrails logo: a pixel-art miner in a mine cart with the Flutter logo" width="480">
-</p>
+<div align="center">
 
-# Dart and Flutter Engineering Guardrails
+<img src="assets/logo.gif" alt="Flutter Engineering Guardrails logo: a pixel-art miner in a mine cart with the Flutter logo" width="480">
 
-A portable agent skill for **writing, auditing and refactoring Dart and Flutter code**: Dart libraries, packages, CLI tools and services, plus Flutter applications. It follows the project's conventions and uses official language/API documentation, real technical discussions and executable counterexamples. The historical ID/folder remains `flutter-engineering-guardrails` so existing installations and invocations keep working.
+# Dart & Flutter Engineering Guardrails
 
-For Dart-only work, start with [language/API contracts](references/dart-quality-and-types.md) and [async/resources/I/O](references/dart-async-and-io.md). Flutter UI/state guidance applies only where relevant. [Dart research and tests](references/dart-evidence.md) distinguish documented behavior, reported problems and verification limits.
+*Rails to prevent mistakes, not rails to impose style.*
 
-## Contents
+[![CI](https://github.com/brunoulis/flutter-engineering-guardrails/actions/workflows/skill-ci.yml/badge.svg)](https://github.com/brunoulis/flutter-engineering-guardrails/actions/workflows/skill-ci.yml)
+![Skill v1.2.0](https://img.shields.io/badge/skill-v1.2.0-02569B?style=flat-square)
+![Auditor v2.1.0](https://img.shields.io/badge/auditor-v2.1.0-0175C2?style=flat-square)
+![Tool Dart >=3.13](https://img.shields.io/badge/tool%20Dart-%3E%3D3.13-13B9FD?style=flat-square)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
-- `SKILL.md`: main policy, modes and reference routing (loads only what the task needs, to save tokens).
-- `references/`: focused guides for Dart language/API contracts, async/I/O, discovery, architecture, Flutter UI/state, refactoring, testing and evidence.
-- `templates/`: project profile, audit/refactor/review formats, prompts, and separate suggested analyzer configurations for Dart and Flutter.
-- `tool/`: `flutter_rails_audit`, a read-only Dart audit tool built on `package:analyzer` for the guardrail rules no lint covers (with its own tests).
+[Quick Start](#quick-start) · [Modes & Philosophy](#modes--philosophy) · [Workflows](#pure-dart--flutter-workflows) · [Audit Tool](#structural-audit-tool-flutter_rails_audit) · [CI & Config](#ci-baselines--project-profile) · [Memory Safety](#memory-safe-execution) · [Repository Map](#repository-map)
 
-The skill uses `dart format`, `dart analyze`, `dart test` and, for Flutter packages, `flutter analyze` / `flutter test`. It also supports scoped `dart fix --dry-run`, analyzer lints and the available Dart/Flutter MCP tools. The custom auditor supplies a limited set of heuristic leads, mainly for Flutter patterns; it does not verify every Dart contract discussed by the skill.
+</div>
 
-## Installation
+---
 
-Install with **one command** (no Node.js/npm required, ~350 KB lightweight payload, single canonical copy + symlinks/junctions for all detected AI harnesses, and live RAM detection). See [INSTALL.md](INSTALL.md) for all flags, memory profiles, supported harnesses, `npx skills` and manual installation.
+Portable AI agent skill for **writing, auditing, and refactoring Dart and Flutter code**—from pure-Dart libraries, packages, CLI tools, and services to Flutter applications—paired with **`flutter_rails_audit`**, a read-only structural auditor built on `package:analyzer` for guardrail rules no lint covers. The historical ID/folder remains `flutter-engineering-guardrails` so existing installations and invocations continue working.
+
+- **Pure Dart is first-class** — CLI tools, libraries, and services never pull in Flutter, widgets, state frameworks, or `flutter_lints`.
+- **Evidence before opinion** — grounded in official language/API docs, real technical discussions, and executable counterexamples; findings distinguish confirmed defects from heuristic leads.
+- **Token-efficient routing** — [`SKILL.md`](SKILL.md) stays compact and loads only the references required for the current task.
+- **Strictly non-destructive defaults** — read-only audits never edit files, and the skill never runs `git commit`, `dart fix --apply`, or `flutter pub upgrade` on its own.
+- **RAM-safe execution** — bundled wrappers cap the Dart VM heap, lower CPU priority, and gracefully downgrade to syntax-only analysis under memory pressure.
+
+For **Dart-only work**, start with [language and API contracts](references/dart-quality-and-types.md), [async, resources, and I/O](references/dart-async-and-io.md), and [Dart research and tests](references/dart-evidence.md). Flutter UI/state guidance loads only when applicable.
+
+```mermaid
+flowchart LR
+    Prompt["Task or Prompt"] --> Skill["SKILL.md"]
+    Skill --> Scope["Package Scope (Pure Dart vs Flutter)"]
+    Scope --> Mode["Mode (audit / implement / refactor / deep-refactor)"]
+    Mode --> Refs["On-demand references/"]
+    Refs --> Checks["SDK Checks + flutter_rails_audit"]
+```
+
+## Quick Start
+
+### One-command universal install
+
+No Node.js, npm, or full git clone is required (~350 KB lightweight payload). The installer stores one canonical copy and creates symlinks (POSIX) or NTFS junctions (Windows) for every detected AI harness.
 
 **macOS / Linux / WSL:**
 
@@ -33,243 +55,195 @@ curl -fsSL https://raw.githubusercontent.com/brunoulis/flutter-engineering-guard
 irm https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.ps1 | iex
 ```
 
-It auto-detects Claude Code, Codex/Antigravity (universal `~/.agents/skills`), Cursor, Gemini CLI, OpenCode, Windsurf, GitHub Copilot, Hermes Agent, Roo Code and Cline. Add `--project .` (or `$env:FLUTTER_RAILS_SCOPE="project"`) for a project-local install, `--agent <list>` to choose harnesses, `--with-tool` to prepare `tool/` lazily when free RAM >= 768 MB, and `--uninstall` to remove only managed files.
+Auto-detects Claude Code, Codex, Antigravity (universal `~/.agents/skills`), Cursor, Gemini CLI, OpenCode, Windsurf, GitHub Copilot, Hermes Agent, Roo Code, and Cline. Add `--project .` (or `$env:FLUTTER_RAILS_SCOPE="project"`) for a project-local install, `--agent <list>` to select harnesses, `--with-tool` to prepare `tool/` lazily when free RAM >= 768 MB, `--dry-run` to preview, and `--uninstall` to remove only managed files. See [INSTALL.md](INSTALL.md) for all flags, `npx skills`, manual/multi-agent setup, updates, and uninstall details.
 
-### Requirements
+### First audit run
 
-| For | You need |
-|---|---|
-| Using the skill (instructions and references) | Only the agent: Claude Code, Codex or Hermes Agent. Plus `git` to clone |
-| Letting the agent check the project (`dart format`, `analyze`, tests) | Project-compatible Dart SDK; Flutter SDK only for Flutter packages |
-| The audit tool in `tool/` | Dart >=3.13.0 <4.0.0, standalone or bundled with Flutter, plus its dependencies; this does not impose a minimum SDK on the audited project. See [Prepare the audit tool](#prepare-the-audit-tool) |
-| Code search for heuristic signals (recommended) | [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on the `PATH`; see [Install ripgrep](#install-ripgrep). Without it, the agent falls back to `git grep` |
-| Richer diagnostics (optional) | The Dart/Flutter MCP server |
+```sh
+# Recommended RAM-safe wrapper (auto heap cap, nice priority, auto --no-resolve on low RAM)
+<skill>/scripts/run-audit.sh --root .
 
-### Where the skill goes for each agent
-
-| Agent | Personal (all your projects) | Project (versioned with the repo) |
-|---|---|---|
-| Claude Code | `~/.claude/skills/flutter-engineering-guardrails/` | `<project>/.claude/skills/flutter-engineering-guardrails/` |
-| Codex | `~/.agents/skills/flutter-engineering-guardrails/` | `<project>/.agents/skills/flutter-engineering-guardrails/` |
-| Hermes Agent | `~/.hermes/skills/flutter-engineering-guardrails/` | `<project>/.hermes/skills/flutter-engineering-guardrails/` or `<project>/.agents/skills/…` |
-
-On Windows, `~` is your user folder (`$HOME` in PowerShell, e.g. `C:\Users\<user>`).
-
-### Claude Code
-
-macOS / Linux:
-
-```bash
-# Personal
-git clone <repository-url> ~/.claude/skills/flutter-engineering-guardrails
-
-# Or per project (from the project root)
-git clone <repository-url> .claude/skills/flutter-engineering-guardrails
+# Scoped JSON report
+<skill>/scripts/run-audit.sh --root . --path lib --path test --format json --output flutter-rails-audit.json
 ```
 
-Windows (PowerShell):
+<details>
+<summary><strong>Requirements, offline tool prep &amp; ripgrep installation</strong></summary>
 
-```powershell
-# Personal
-git clone <repository-url> "$HOME\.claude\skills\flutter-engineering-guardrails"
+| For | Requirement |
+| --- | --- |
+| Skill instructions & references | Any supported harness (Claude Code, Codex/Antigravity, Cursor, Gemini CLI, OpenCode, Windsurf, GitHub Copilot, Hermes Agent, Roo Code, Cline). Plus `git` if cloning manually. |
+| Running project checks (`format`, `analyze`, `test`) | Project-compatible Dart SDK; Flutter SDK only for Flutter packages. |
+| Bundled audit tool (`tool/`) | Dart `>=3.13.0 <4.0.0` (standalone or bundled with Flutter) plus its locked dependencies. This does **not** impose a minimum SDK on the audited project. |
+| Fallback heuristic search (recommended) | [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on `PATH`; falls back to `git grep` if unavailable. |
+| Richer diagnostics (optional) | Dart/Flutter MCP server. |
 
-# Or per project (from the project root)
-git clone <repository-url> ".claude\skills\flutter-engineering-guardrails"
-```
+**Prepare `tool/` ahead of time (offline-ready):**
 
-Claude Code picks up new skills without a restart. If the `skills` directory did not exist when the session started, run `/reload-skills`. To invoke it manually: `/flutter-engineering-guardrails`.
+The first `dart run` fetches dependencies automatically. To resolve them in advance (needs network once, writes only inside `tool/`):
 
-### Codex
-
-macOS / Linux:
-
-```bash
-# Personal
-git clone <repository-url> ~/.agents/skills/flutter-engineering-guardrails
-
-# Or per project (from the project root)
-git clone <repository-url> .agents/skills/flutter-engineering-guardrails
-```
-
-Windows (PowerShell):
-
-```powershell
-# Personal
-git clone <repository-url> "$HOME\.agents\skills\flutter-engineering-guardrails"
-
-# Or per project (from the project root)
-git clone <repository-url> ".agents\skills\flutter-engineering-guardrails"
-```
-
-Codex detects new skills automatically; if it does not show up, restart Codex. To check: `/skills`, or mention it with `$flutter-engineering-guardrails`.
-
-### Hermes Agent
-
-macOS / Linux:
-
-```bash
-# Personal
-git clone <repository-url> ~/.hermes/skills/flutter-engineering-guardrails
-
-# Or per project (from the project root)
-git clone <repository-url> .hermes/skills/flutter-engineering-guardrails
-```
-
-Windows (PowerShell):
-
-```powershell
-# Personal
-git clone <repository-url> "$HOME\.hermes\skills\flutter-engineering-guardrails"
-
-# Or per project (from the project root)
-git clone <repository-url> ".hermes\skills\flutter-engineering-guardrails"
-```
-
-Project skills are only loaded once you trust the repository: run `hermes skills trust` at its root. To check: `hermes skills list`.
-
-### One copy for several agents
-
-Clone the skill once and link it from each agent's directory, so a single `git pull` updates all of them.
-
-macOS / Linux:
-
-```bash
-git clone <repository-url> ~/skills/flutter-engineering-guardrails
-mkdir -p ~/.claude/skills ~/.agents/skills ~/.hermes/skills
-ln -s ~/skills/flutter-engineering-guardrails ~/.claude/skills/flutter-engineering-guardrails
-ln -s ~/skills/flutter-engineering-guardrails ~/.agents/skills/flutter-engineering-guardrails
-ln -s ~/skills/flutter-engineering-guardrails ~/.hermes/skills/flutter-engineering-guardrails
-```
-
-Windows (PowerShell; junctions do not need administrator rights):
-
-```powershell
-git clone <repository-url> "$HOME\skills\flutter-engineering-guardrails"
-foreach ($dir in ".claude", ".agents", ".hermes") {
-  New-Item -ItemType Directory -Force "$HOME\$dir\skills" | Out-Null
-  New-Item -ItemType Junction -Path "$HOME\$dir\skills\flutter-engineering-guardrails" -Target "$HOME\skills\flutter-engineering-guardrails" | Out-Null
-}
-```
-
-### Prepare the audit tool
-
-The first `dart run` fetches the tool's dependencies by itself. To do it ahead of time, for example before working offline, run this from the folder where you installed the skill (it needs network the first time and writes only inside `tool/`):
-
-```bash
+```sh
 dart pub get --directory tool
 dart run tool/bin/flutter_rails_audit.dart --help
+cd tool && dart test
 ```
 
-`--help` prints the options and exits with code 0. To run the tool's own tests: `cd tool && dart test`.
-
-### Install ripgrep
-
-The fallback searches in `references/refactor-audit.md` are written for `rg`, and agents use it for ad-hoc follow-up searches. Install it once per machine, together with the skill:
+**Install ripgrep** (used by fallback searches in [references/refactor-audit.md](references/refactor-audit.md)):
 
 | Platform | Command |
-|---|---|
-| Windows | `winget install --id BurntSushi.ripgrep.MSVC --exact` (or `choco install ripgrep`, or `scoop install ripgrep`) |
+| --- | --- |
+| Windows | `winget install --id BurntSushi.ripgrep.MSVC --exact` (or `choco install ripgrep` / `scoop install ripgrep`) |
 | macOS | `brew install ripgrep` |
 | Debian / Ubuntu | `sudo apt install ripgrep` |
 | Fedora | `sudo dnf install ripgrep` |
 | Arch | `sudo pacman -S ripgrep` |
 
-Then check it from a **new** terminal (on Windows, winget updates the `PATH` only for shells opened after the install, so restart the agent too if it was running):
+Confirm in a **new** terminal with `rg --version` (more options in the [ripgrep installation guide](https://github.com/BurntSushi/ripgrep#installation)).
 
-```bash
-rg --version
-```
+Official skill discovery docs: [Claude Code](https://code.claude.com/docs/en/skills) · [Codex](https://learn.chatgpt.com/docs/build-skills) · [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills/).
 
-Other platforms and prebuilt binaries: [ripgrep installation guide](https://github.com/BurntSushi/ripgrep#installation). Some agents bundle their own search tool; installing `rg` still matters because the skill's commands run in the agent's shell.
+</details>
 
-### Update and uninstall
+## Modes & Philosophy
 
-- **Update:** `git pull` inside the skill folder, then `dart pub get --directory tool` in case the tool's dependencies changed. There is nothing to compile.
-- **Uninstall:** delete the `flutter-engineering-guardrails` folder from the skills directory, or the link if you used a single copy.
+### Task modes
 
-Agent paths may change between versions. Official docs: [Claude Code](https://code.claude.com/docs/en/skills), [Codex](https://learn.chatgpt.com/docs/build-skills), [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills/).
+| Mode | Primary outcome | Edits code? | Example agent prompt |
+| --- | --- | --- | --- |
+| `audit` | Evidence-backed findings and ranked backlog | **No** | *"Use `flutter-engineering-guardrails` in **audit** mode to review this project. Do not modify code."* · *"Review this Dart CLI/library: public types, parsing, async shutdown and I/O contracts. It has no Flutter dependency."* |
+| `implement` | Minimal feature or bug fix plus tests | Yes | *"**implement** mode: add the new screen following our Provider/ViewModel setup."* |
+| `refactor` | Behavior-preserving change to a bounded area | Yes | *"**refactor** mode: improve this screen without changing its behavior; write tests first."* |
+| `deep-refactor` | Architecture assessment and staged migration plan | Only when requested | *"**deep-refactor** mode: compare extracting features, adding layers, or leaving it as is. I want the analysis first."* |
 
-## Usage
+### Non-negotiable rails (R0–R11)
 
-In the agent:
+**Correctness, security, lifecycle, and tests are hard constraints;** architecture, layer count, widget types, and folder layout are decided with evidence. See [engineering-guide.md](engineering-guide.md) for the complete contract and [references/sources-and-rationale.md](references/sources-and-rationale.md) for attributions and limits.
 
-- "Use `flutter-engineering-guardrails` in **audit** mode to review this project. Do not modify code."
-- "Review this Dart CLI/library: public types, parsing, async shutdown and I/O contracts. It has no Flutter dependency."
-- "**implement** mode: add the new screen following our Provider/ViewModel setup."
-- "**refactor** mode: improve this screen without changing its behavior; write tests first."
-- "**deep-refactor** mode: compare extracting features, adding layers, or leaving it as is. I want the analysis first."
+| Group | Rails | Summary |
+| --- | --- | --- |
+| Grounding & contracts | R0, R0a, R1, R2 | Verify actual SDK/resolved dependency versions via official docs; preserve public API, subclassing, I/O, and UX contracts; follow existing project conventions. |
+| Ownership & async | R3, R4, R5 | One owner per state/controller/stream/timer/future/cache; guard cancellation, errors, disposal, and stale results; avoid premature abstraction layers. |
+| UI, perf & safety | R6, R7, R8 | Respect constraints, accessibility, focus, and text scaling (never `kIsWeb` as a screen-width breakpoint); measure before optimizing; no hardcoded secrets or blind JSON trust. |
+| Change & proof | R9, R10, R11 | Minimal, scoped diffs separated by intent; report commands actually run and honest failures; explain *why*, alternatives rejected, and rollback risks. |
 
-Use the affected package's SDK and existing scripts, with dependencies prepared separately. For a pure-Dart package, run from its root:
+## Pure Dart & Flutter Workflows
 
-```bash
+Use the affected package's SDK and existing scripts, with dependencies prepared separately.
+
+**Pure-Dart package** (run from package root; include `bin` for CLI changes):
+
+```sh
 dart format --output=none --set-exit-if-changed lib test
 dart analyze
 dart test
 ```
 
-For a Flutter package:
+**Flutter package:**
 
-```bash
+```sh
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze --no-pub
 flutter test --no-pub
 dart fix --dry-run
 ```
 
-`flutter analyze` exits non-zero even when there are only *info* diagnostics (use `--no-fatal-infos` to change that); `dart analyze` does not fail on infos by default. Read the output before concluding there are errors. None of these commands modify source files; the skill never runs `git commit`, `dart fix --apply` or `flutter pub upgrade` on its own.
+> [!NOTE]
+> `flutter analyze` exits non-zero even on *info* diagnostics (pass `--no-fatal-infos` to change that), whereas `dart analyze` does not fail on infos by default. Read the output before concluding there are errors. None of these commands modify source files.
+>
+> Pass only existing directories to `dart format`. To adopt extra lints, start from the [Dart template](templates/analysis_options_dart.yaml) (`package:lints`) or [Flutter template](templates/analysis_options.yaml) (`flutter_lints`)—check installed versions, preserve existing settings, and measure the baseline first (see [references/quality-gates-and-ci.md](references/quality-gates-and-ci.md)). Neither template auto-installs dependencies or migrates code.
 
-Pass only existing directories to the formatter and include `bin` for CLI changes. If adopting additional lints, choose the [Dart template](templates/analysis_options_dart.yaml) (`package:lints`) or [Flutter template](templates/analysis_options.yaml) (`flutter_lints`). Check installed versions, preserve existing settings and measure the baseline before merging a requested configuration (see `references/quality-gates-and-ci.md`). Neither template is an automatic dependency installation or migration.
+## Structural Audit Tool (`flutter_rails_audit`)
 
-Rules no lint covers (undisposed controllers, controllers or futures created in `build`, Future-returning callbacks passed to Flutter `State.setState`, uncancelled `Timer.periodic`, mixed navigation APIs, file-wide suppressions, large files) are checked by the audit tool. Run it from the root of the Flutter project (`<skill>` is the folder where you installed the skill):
+`flutter_rails_audit` parses every non-generated `.dart` file with `package:analyzer` so it understands class ownership and disposal rather than matching raw text. When the package has resolved dependencies (`.dart_tool/package_config.json`) it resolves types (`--no-resolve` forces syntax-only); `--score` adds the per-dimension Anti-Slop Score (not summed). It is strictly read-only and never edits the audited project.
 
-```bash
-# Recommended: RAM-safe wrapper (auto heap cap, nice priority, auto --no-resolve on low RAM)
+```sh
+# Recommended RAM-safe wrapper
 <skill>/scripts/run-audit.sh --root .
 <skill>/scripts/run-audit.sh --root . --path lib --path test --format json --output flutter-rails-audit.json
 
 # Direct invocation (also supports --low-memory and --max-memory-mb <MB>)
 dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --low-memory
+```
 
-# CI: freeze today's debt once, then fail only on NEW P1+ findings; SARIF for PR annotations
+### Rules checked
+
+| Rule | Priority | Flags | Deliberately ignores |
+| --- | --- | --- | --- |
+| `setstate-async-callback` | P1 resolved · P2 syntax only | Calls bound to Flutter `State.setState` with an async closure or provable non-null `Future` callback result (including tear-offs) | Resolved unrelated methods, dynamic receivers, synchronous `void` callbacks |
+| `undisposed-controller` | P2 | Fields a class fills with a disposable (`TextEditingController`, `ScrollController`, `PageController`, `AnimationController`, `TabController`, `FocusNode`, `ValueNotifier`, …) with no `.dispose()` or reference in `dispose()`/`close()`/`onClose()` | Constructor-injected controllers; disposal via `?.`, cascades, or iterated lists in `dispose()` |
+| `controller-created-in-build` | P2 | Disposables constructed inside `build()`, including replacing a field disposed later | Lazy `field ??= ...`; assignment immediately preceded by direct `.dispose()` in the same block |
+| `future-created-in-build` | P2 | `FutureBuilder(future: load())` / `StreamBuilder(stream: watch())` created inside `build()` | Stored fields, `_f ??= load()`, builders outside `build()` |
+| `return-in-finally` | P2 | A `return` exiting cleanup in the current function that can replace a pending error or result | Returns inside nested functions |
+| `uncancelled-periodic-timer` | P2 | `Timer.periodic` stored in a variable/field and never cancelled, or discarded without cancelling itself | `cancel()` on holder, references in `dispose()`, `timer.cancel()` inside callback, returned/passed timers |
+| `mixed-navigation-styles` | P2 | More than one of `Navigator.*`, `Get.to/off/back…`, and `go_router` (`context.go/push/pop…`, `GoRouter.of`) in scope | A single navigation API |
+| `filewide-lint-suppression` | P3 | `// ignore_for_file:` comments | Same text inside strings |
+| `large-dart-file` | P3 | Files over `--large-file-lines` (default `700`) | — |
+
+> [!NOTE]
+> Findings are **heuristic leads**, not confirmed bugs—they do not verify every Dart contract covered by the skill. See [references/refactor-audit.md](references/refactor-audit.md) for full rule semantics, evidence bases (`syntax-tree` vs `resolved-types`), and `rg` / `git grep` fallback patterns when the tool cannot run.
+
+## CI, Baselines & Project Profile
+
+```sh
+# Freeze existing debt once (review separately), then fail only on NEW P1+ findings
 dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --write-baseline .rails-baseline.json
 dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --baseline .rails-baseline.json --fail-on P1 --format sarif --output rails.sarif
 ```
 
-It parses every non-generated `.dart` file with `package:analyzer`, so it understands which class creates a controller and whether that class disposes it, instead of matching text. When the package has prepared dependencies it resolves types with the analyzer (`--no-resolve` forces syntax-only), and `--score` adds the Anti-Slop Score. Its findings are **heuristic leads**, not confirmed bugs, and it never modifies the project. The rules and what each one deliberately ignores are listed in `references/refactor-audit.md`, together with `rg` / `git grep` fallback patterns for machines where the tool cannot run.
+Pass `--strict` to exit `2` when files contain syntax errors (incomplete audit), even if no finding reaches `--fail-on`. Exit codes: `0` ok · `1` findings reached `--fail-on` · `2` incomplete audit (`--strict`) · `64` usage error · `74` I/O error. See [references/quality-gates-and-ci.md](references/quality-gates-and-ci.md) for CI integration patterns.
 
-To keep these rules active in every review, copy the block in `templates/always-on-agent-rule.md` into `AGENTS.md`, `CLAUDE.md` or the equivalent configuration. For CI, see `references/quality-gates-and-ci.md`.
+- **Project profile (`.flutter-rails.yaml`):** Copy [templates/project-profile.yaml](templates/project-profile.yaml) to your project root as `.flutter-rails.yaml` and adapt its values. It is a contract for humans and agents; its optional `rules:` section (viewmodel base class, forbidden imports, forbidden types) is also checked by `flutter_rails_audit` as heuristic leads (`project-*`). It takes precedence over generic recommendations except for security/correctness issues. The template's Flutter Web / Provider / responsive-breakpoint values are illustrative—replace them with your project's real contract.
+- **Persistent agent rule:** Copy [templates/always-on-agent-rule.md](templates/always-on-agent-rule.md) into `AGENTS.md`, `CLAUDE.md`, or equivalent host configuration to keep these rules active in every review.
 
-## Project profile
+## Memory-Safe Execution
 
-Copy `templates/project-profile.yaml` to your project root as `.flutter-rails.yaml` and adapt its values. It is a **contract readable by humans and agents**; only its optional `rules:` section (viewmodel base class, forbidden imports, forbidden types) is also checked by the audit tool, as heuristic leads (rule ids `project-*`). It takes precedence over this skill's generic recommendations, except for security/correctness issues.
+Both installers and the audit wrappers (`scripts/run-audit.sh`, `scripts/run-audit.ps1`) inspect live system RAM and select a conservative profile automatically (details in [INSTALL.md](INSTALL.md)):
 
-The example profile describes an existing Flutter Web app with Provider/ViewModel and a legacy responsive breakpoint, for illustration. Replace those values with your project's real ones.
+| Profile | Condition | Dart VM heap cap | Default type resolution | Recommended `-j` |
+| --- | --- | --- | --- | --- |
+| `low` | Free `< 2048 MB` **or** total `<= 8192 MB` | 256–512 MB | Off (`--no-resolve`) | 1 |
+| `medium` | `2048–6143 MB` free and total `> 8192 MB` | 512–1024 MB | On | 2 |
+| `high` | Free `>= 6144 MB` and total `> 8192 MB` | 1024–2048 MB | On | 4 |
 
-## Philosophy
+The wrapper enforces `--old_gen_heap_size`, lowers CPU priority (`nice -n 10` on POSIX), refuses to start Dart below 384 MB free RAM (exit `75`, pointing to `rg`/`git grep` fallbacks), keeps all notices on `stderr` so JSON/SARIF `stdout` stays valid, and passes `--max-memory-mb` so `flutter_rails_audit` downgrades from resolved analysis to syntax-only if RSS crosses the soft budget.
 
-**Rails to prevent mistakes, not rails to impose style:** correctness, security, lifecycle and tests are hard constraints; architecture, number of layers, widget types and folder structure are decided with evidence.
+## Repository Map
 
-See `references/sources-and-rationale.md` for where the recommendations come from, attributions and limits.
+| Path | Purpose |
+| --- | --- |
+| [`SKILL.md`](SKILL.md) | Compact entry point, core contract, and routing to deeper guides |
+| [`engineering-guide.md`](engineering-guide.md) | Non-negotiable rails (R0–R11), version-aware dependency policy, modes, and reference routing table |
+| [`references/`](references/) | Focused on-demand guides for Dart language/API contracts, async/I/O, discovery, architecture, Flutter UI/state, native bridges, refactoring, testing, CI, and evidence |
+| [`templates/`](templates/) | Project profile, audit/refactor/review formats, prompts, always-on rule snippet, and separate Dart/Flutter `analysis_options` templates |
+| [`scripts/`](scripts/) | RAM-safe audit wrappers (`run-audit.sh`, `run-audit.ps1`) |
+| [`tool/`](tool/) | `flutter_rails_audit` read-only Dart audit tool built on `package:analyzer`, plus its unit/CLI tests |
+| [`examples/`](examples/) | Executable regression fixture ([`examples/async_lifecycle/`](examples/async_lifecycle/)) |
+| [`INSTALL.md`](INSTALL.md) | Universal installer flags, harness paths, `npx skills`, manual setup, update/uninstall |
 
 ## Validation
 
-On Flutter 3.50.0 in debug widget tests, three callbacks in [the regression fixture](examples/async_lifecycle/test/set_state_callback_test.dart) trigger the framework's Future-result assertion. A synchronous update after awaited work and a separate asynchronous API named `setState` both succeed. With the example's locked dependencies resolved, the auditor reports just the three failing calls. In syntax-only mode it reports the inline async closure as a lead. To repeat from the repository root after resolving the tool and example dependencies:
+On **Flutter 3.50.0** in debug widget tests, three callbacks in [the regression fixture](examples/async_lifecycle/test/set_state_callback_test.dart) trigger the framework's Future-result assertion. A synchronous update after awaited work and a separate asynchronous API named `setState` both succeed. With the example's locked dependencies resolved, the auditor reports just the three failing calls; in syntax-only mode it reports the inline async closure as a lead.
 
-```bash
+Repeat from the repository root after resolving tool and example dependencies:
+
+```sh
 (cd examples/async_lifecycle && flutter test --no-pub test/set_state_callback_test.dart)
 dart run tool/bin/flutter_rails_audit.dart --root examples/async_lifecycle --path test/set_state_callback_test.dart --format json
 ```
 
-**2026-11-14, Windows x64, Flutter 3.50 / Dart 3.14, analyzer 14.7.0:**
+<details>
+<summary><strong>Recorded validation snapshot — 2026-11-14, Windows x64, Flutter 3.50 / Dart 3.14, analyzer 14.7.0</strong></summary>
 
 - The lints in `templates/analysis_options.yaml` resolve with no unknown-rule warnings and each fires on a probe file that reproduces the old Rust scanner's rules. The fallback search patterns match the remaining cases on the same file with both ripgrep 15.2.0 and `git grep`.
 - `flutter_rails_audit`: 68 unit/CLI tests pass (`dart test`), `dart analyze` is clean.
 - On the Flutter framework (`packages/flutter`, 679 files, 527k lines, ~10 s including JIT startup): 0 syntax errors and 3 ownership leads, each worth a look. Two are app-lifetime `ValueNotifier`s in bindings and one is a fallback `ValueNotifier` created in `build()`. A false positive found in this run (a field controller reassigned in `build()` and disposed correctly) was fixed and covered by a test.
 - On the Flutter Gallery app (`dev/integration_tests/flutter_gallery`, 102 files): source inspection identified 10 ownership leads involving controllers without a local `dispose` call or a `TextEditingController` constructed in `build()`. Establishing a leak would also require tracing ownership and showing that the resource outlives its intended lifetime.
 
+</details>
+
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for Dart API/async contracts, Flutter lifecycle regressions, ownership counterexamples, version checks and safe detector changes. [CI](.github/workflows/skill-ci.yml) includes the Dart tool and semantic tests plus the Flutter lifecycle example on Linux, macOS and Windows with a pinned SDK. Configured coverage is not evidence of a completed hosted run.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for Dart API/async contracts, Flutter lifecycle regressions, ownership counterexamples, version checks, and safe detector changes. [CI](.github/workflows/skill-ci.yml) includes the Dart tool and semantic tests plus the Flutter lifecycle example on Linux, macOS, and Windows with a pinned SDK. Configured coverage is not evidence of a completed hosted run.
 
 ## License
 
