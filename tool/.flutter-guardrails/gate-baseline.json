@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "files": {
+    "test/agent_and_changed_test.dart": {
+      "tests": 4,
+      "expects": 32,
+      "strong": 32,
+      "skipped": 0
+    },
+    "test/cli_test.dart": {
+      "tests": 9,
+      "expects": 32,
+      "strong": 32,
+      "skipped": 0
+    },
+    "test/dart_semantics_test.dart": {
+      "tests": 10,
+      "expects": 22,
+      "strong": 22,
+      "skipped": 0
+    },
+    "test/explain_doctor_init_test.dart": {
+      "tests": 3,
+      "expects": 27,
+      "strong": 27,
+      "skipped": 0
+    },
+    "test/gate_test.dart": {
+      "tests": 6,
+      "expects": 26,
+      "strong": 26,
+      "skipped": 0
+    },
+    "test/guardrails_export_test.dart": {
+      "tests": 2,
+      "expects": 19,
+      "strong": 19,
+      "skipped": 0
+    },
+    "test/import_graph_test.dart": {
+      "tests": 2,
+      "expects": 6,
+      "strong": 6,
+      "skipped": 0
+    },
+    "test/memory_guard_test.dart": {
+      "tests": 6,
+      "expects": 9,
+      "strong": 9,
+      "skipped": 0
+    },
+    "test/project_rules_test.dart": {
+      "tests": 5,
+      "expects": 9,
+      "strong": 9,
+      "skipped": 0
+    },
+    "test/resolution_and_slop_test.dart": {
+      "tests": 13,
+      "expects": 23,
+      "strong": 23,
+      "skipped": 0
+    },
+    "test/rules_cmd_test.dart": {
+      "tests": 3,
+      "expects": 16,
+      "strong": 16,
+      "skipped": 0
+    },
+    "test/rules_test.dart": {
+      "tests": 33,
+      "expects": 40,
+      "strong": 40,
+      "skipped": 0
+    },
+    "test/sdk_locator_test.dart": {
+      "tests": 3,
+      "expects": 7,
+      "strong": 7,
+      "skipped": 0
+    }
+  }
+}

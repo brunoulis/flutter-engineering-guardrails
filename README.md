@@ -233,7 +233,7 @@ Both installers and the audit wrappers (`scripts/run-audit.sh`, `scripts/run-aud
 | `medium` | `2048–6143 MB` free and total `> 8192 MB` | 512–1024 MB | On | 2 |
 | `high` | Free `>= 6144 MB` and total `> 8192 MB` | 1024–2048 MB | On | 4 |
 
-The wrapper prefers a fresh native AOT binary at `bin/flutter_rails_audit[.exe]` (compiled automatically by `--with-tool`, skipping JIT startup overhead) and falls back to `dart --old_gen_heap_size=...` otherwise. It lowers CPU priority (`nice -n 10` on POSIX), refuses to start below 384 MB free RAM (exit `75`, pointing to `rg`/`git grep` fallbacks), keeps all notices on `stderr` so JSON/SARIF/agent `stdout` stays valid, and passes `--max-memory-mb` so `flutter_rails_audit` downgrades from resolved analysis to syntax-only if RSS crosses the soft budget (skipped for `rules` and `--help`).
+The wrapper prefers a fresh native AOT binary at `bin/flutter_rails_audit[.exe]` (compiled automatically by `--with-tool`, skipping JIT startup overhead) and falls back to `dart --old_gen_heap_size=...` otherwise. Under AOT, `flutter_rails_audit` locates the Dart SDK automatically via `DART_SDK`, `FLUTTER_ROOT`, or `dart`/`flutter` on `PATH` so full type resolution works without falling back to JIT. It lowers CPU priority (`nice -n 10` on POSIX), refuses to start below 384 MB free RAM (exit `75`, pointing to `rg`/`git grep` fallbacks), keeps all notices on `stderr` so JSON/SARIF/agent `stdout` stays valid, and passes `--max-memory-mb` so `flutter_rails_audit` downgrades from resolved analysis to syntax-only if RSS crosses the soft budget (skipped for `rules` and `--help`).
 
 ## Repository Map
 

@@ -36,6 +36,8 @@ jobs:
       - name: Test audit rules, CLI and Dart semantics
         working-directory: tool
         run: dart test
+      - name: Run auditor self-gate
+        run: dart run tool/bin/flutter_rails_audit.dart gate --root tool --skip format,analyze,test
       - name: Resolve locked example dependencies
         working-directory: examples/async_lifecycle
         run: flutter pub get --enforce-lockfile
@@ -45,6 +47,31 @@ jobs:
       - name: Test lifecycle behavior
         working-directory: examples/async_lifecycle
         run: flutter test --no-pub
+      - name: Validate repo docs, versions, and guardrails schema (POSIX)
+        if: runner.os != 'Windows'
+        shell: sh
+        run: |
+          tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/flutter-schema.XXXXXX")
+          trap 'rm -rf "$tmp_dir"' EXIT
+          dart run tool/bin/flutter_rails_audit.dart --root examples/async_lifecycle --path test/set_state_callback_test.dart --format guardrails --output "$tmp_dir/complete.json"
+          dart run tool/bin/flutter_rails_audit.dart --root examples/async_lifecycle --changed --format guardrails --output "$tmp_dir/incomplete.json"
+          python3 .github/scripts/verify-repo.py --validate-json "$tmp_dir/complete.json" --validate-json "$tmp_dir/incomplete.json"
+      - name: Validate repo docs, versions, and guardrails schema (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tmpDir = Join-Path $env:RUNNER_TEMP ("flutter-schema-" + [System.Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+          try {
+            dart run tool/bin/flutter_rails_audit.dart --root examples/async_lifecycle --path test/set_state_callback_test.dart --format guardrails --output (Join-Path $tmpDir 'complete.json')
+            if ($LASTEXITCODE -ne 0) { throw "complete export exited $LASTEXITCODE" }
+            dart run tool/bin/flutter_rails_audit.dart --root examples/async_lifecycle --changed --format guardrails --output (Join-Path $tmpDir 'incomplete.json')
+            if ($LASTEXITCODE -ne 0) { throw "incomplete export exited $LASTEXITCODE" }
+            python .github/scripts/verify-repo.py --validate-json (Join-Path $tmpDir 'complete.json') --validate-json (Join-Path $tmpDir 'incomplete.json')
+            if ($LASTEXITCODE -ne 0) { throw "verify-repo.py exited $LASTEXITCODE" }
+          } finally {
+            if (Test-Path $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force }
+          }
       - name: Smoke test POSIX installer and RAM-safe wrapper
         if: runner.os != 'Windows'
         shell: sh
@@ -59,6 +86,8 @@ jobs:
           test ! -d "$tmp_proj/.agents/skills/flutter-engineering-guardrails/assets"
           test -x "$tmp_proj/.agents/skills/flutter-engineering-guardrails/bin/flutter_rails_audit"
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format json > /dev/null
+          aot_json=$("$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --path test/set_state_callback_test.dart --format json)
+          printf '%s' "$aot_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["resolution"]=="resolved", d["resolution"]; assert d["counts_by_priority"].get("P1")==3, d["counts_by_priority"]'
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format agent > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format guardrails > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" rules --root examples/async_lifecycle > /dev/null
@@ -80,6 +109,10 @@ jobs:
             if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\bin\flutter_rails_audit.exe")) { throw 'Missing compiled AOT binary' }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format json | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 exited $LASTEXITCODE" }
+            $aotJson = (& "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --path test/set_state_callback_test.dart --format json) | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 resolved exited $LASTEXITCODE" }
+            if ($aotJson.resolution -ne 'resolved') { throw "Expected AOT resolution=resolved, got $($aotJson.resolution)" }
+            if ($aotJson.counts_by_priority.P1 -ne 3) { throw "Expected 3 P1 findings under AOT, got $($aotJson.counts_by_priority.P1)" }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format agent | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 agent exited $LASTEXITCODE" }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format guardrails | Out-Null

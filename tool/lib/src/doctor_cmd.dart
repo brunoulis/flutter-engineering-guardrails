@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'gate.dart';
 import 'project_rules.dart';
 import 'rules_cmd.dart';
+import 'sdk_locator.dart';
 
 const auditorVersion = '2.1.0';
 
@@ -174,12 +175,20 @@ Future<int> runDoctorCli(
     p.join(root, '.flutter-guardrails', 'gate-baseline.json'),
   );
 
+  final sdkPath = findDartSdkPath();
   final checks = <_DoctorCheck>[
     _DoctorCheck(
       'auditor',
       'ok',
       'flutter_rails_audit $auditorVersion (mode=$mode)',
     ),
+    sdkPath != null
+        ? _DoctorCheck('dart-sdk', 'ok', sdkPath)
+        : const _DoctorCheck(
+            'dart-sdk',
+            'warn',
+            'not found (set DART_SDK or add dart/flutter to PATH for AOT resolved types)',
+          ),
     _probeTool('dart', 'dart', ['--version']),
     flutterPath != null
         ? _DoctorCheck('flutter', 'ok', 'found at $flutterPath')

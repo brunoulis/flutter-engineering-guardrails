@@ -10,6 +10,7 @@ import 'import_graph.dart';
 import 'memory_guard.dart';
 import 'project_index.dart';
 import 'project_rules.dart';
+import 'sdk_locator.dart';
 import 'slop_score.dart';
 
 /// Directory names skipped anywhere in the tree.
@@ -116,7 +117,11 @@ Future<ProjectReport> auditProject(
     } else if (File(p.join(root, '.dart_tool', 'package_config.json'))
         .existsSync()) {
       try {
-        collection = AnalysisContextCollection(includedPaths: [root]);
+        final sdkPath = findDartSdkPath();
+        collection = AnalysisContextCollection(
+          includedPaths: [root],
+          sdkPath: sdkPath,
+        );
         resolution = 'resolved';
       } on Object catch (e) {
         resolution = 'syntax-only (resolution failed: $e)';
