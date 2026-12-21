@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.50.0'
           channel: stable
@@ -89,7 +89,8 @@ jobs:
           test ! -d "$tmp_proj/.agents/skills/flutter-engineering-guardrails/assets"
           test -x "$tmp_proj/.agents/skills/flutter-engineering-guardrails/bin/flutter_rails_audit"
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format json > /dev/null
-          aot_json=$("$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --path test/set_state_callback_test.dart --format json)
+          # Hosted macOS runners have 7 GB of RAM, where the wrapper defaults to --no-resolve.
+          aot_json=$(FLUTTER_RAILS_MAX_MEM_MB=2048 "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --path test/set_state_callback_test.dart --resolve --format json)
           printf '%s' "$aot_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["resolution"]=="resolved", d["resolution"]; assert d["counts_by_priority"].get("P1")==3, d["counts_by_priority"]'
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format agent > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format pr > /dev/null
@@ -158,7 +159,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.50.0'
           channel: stable
