@@ -160,6 +160,8 @@ dart fix --dry-run
 # Recommended RAM-safe wrapper (prefers compiled AOT binary in bin/)
 <skill>/scripts/run-audit.sh --root . --format agent
 <skill>/scripts/run-audit.sh --root . --changed --format agent
+<skill>/scripts/run-audit.sh --root . --format pr
+<skill>/scripts/run-audit.sh watch --root . --changed-base HEAD --interval-ms 1000
 <skill>/scripts/run-audit.sh --root . --path lib --path test --format json --output flutter-rails-audit.json
 
 # Executable done-check (format, analyze, test, UnimplementedError, audit, test-count ratchet)
@@ -184,6 +186,8 @@ dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --low-memory
 
 **Fast incremental loop & agent output:**
 - `--format agent` emits compact grouped findings (`P1  rule path:lines -> minimal check`), hides `P3` items unless `--verbose` is passed, shows a one-line `rules:` reminder when `dart/RULES.md` exists, and prints a `fail-on` verdict.
+- `--format pr` renders a compact GitHub PR Markdown comment table for both `audit` and `gate`.
+- `watch` polls changed `.dart` files (falling back to `--path` scopes outside Git), prints compact agent output on cycle 1, and prints only finding deltas thereafter (`--interval-ms`, `--once`, `--max-cycles`).
 - `--format guardrails` exports the shared family v1 schema ([contracts/README.md](contracts/README.md)); empty scopes, parse errors, skipped files, and incremental `--changed` runs report `INCOMPLETE` with explicit omissions, and `runtime-tests` stays `UNVERIFIED`.
 - `--changed` / `--changed-base REF` scans only non-generated `.dart` files changed against `REF` (default `HEAD`, including untracked files and unborn `HEAD`). It cannot be combined with `--write-baseline`.
 - `gate` enforces `format`, `analyze`, `test` (with `--repeat N` intermittent detection), `source` parsing, AST `UnimplementedError` detection (`unfinished`), `audit`, and a `test-count` ratchet backed by `.flutter-guardrails/gate-baseline.json` (merged with `HEAD`) plus 3-change `stalled:` detection (`.flutter-guardrails/gate-history.jsonl`).

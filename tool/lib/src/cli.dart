@@ -13,6 +13,7 @@ import 'init_cmd.dart';
 import 'project_rules.dart';
 import 'report.dart';
 import 'rules_cmd.dart';
+import 'watch_cmd.dart';
 
 const _exitOk = 0;
 const _exitFindings = 1;
@@ -45,7 +46,7 @@ final _parser = ArgParser()
   ..addOption(
     'format',
     abbr: 'f',
-    allowed: ['text', 'agent', 'json', 'sarif', 'guardrails'],
+    allowed: ['text', 'agent', 'json', 'sarif', 'guardrails', 'pr'],
     defaultsTo: 'text',
   )
   ..addOption(
@@ -120,11 +121,12 @@ final _parser = ArgParser()
   ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this help.');
 
 String get usage =>
-    'Usage: flutter_rails_audit [audit|gate|rules|explain|doctor|init] [options]\n\n'
-    'Read-only structural audit, executable gate, rules, playbooks, and '
-    'project setup for Dart and Flutter.\n\n'
+    'Usage: flutter_rails_audit [audit|watch|gate|rules|explain|doctor|init] [options]\n\n'
+    'Read-only structural audit, incremental watcher, executable gate, rules,\n'
+    'playbooks, and project setup for Dart and Flutter.\n\n'
     'Subcommands:\n'
     '  audit    Structural audit (default when no subcommand is given)\n'
+    '  watch    Incremental edit-audit loop (deltas only after cycle 1)\n'
     '  gate     Done-check: format, analyze, test, unfinished, audit, test-count\n'
     '  rules    Read or append project rules in dart/RULES.md\n'
     '  explain  Show the playbook for one rule (or list all rules)\n'
@@ -153,6 +155,9 @@ Future<int> runCli(
     }
     if (first == 'init') {
       return runInitCli(arguments.sublist(1), out: out, err: err);
+    }
+    if (first == 'watch') {
+      return runWatchCli(arguments.sublist(1), out: out, err: err);
     }
     if (first == 'gate') {
       return runGateCli(
@@ -328,6 +333,13 @@ Future<int> _runAuditCli(
     'json' => renderJson(report, diff: diff),
     'sarif' => renderSarif(report, diff: diff),
     'guardrails' => renderGuardrailsJson(report, changedBase: changedBase),
+    'pr' => renderPrMarkdown(
+      report,
+      diff: diff,
+      failOn: failOn,
+      limit: limit,
+      changedBase: changedBase,
+    ),
     'agent' => renderAgent(
       report,
       diff: diff,

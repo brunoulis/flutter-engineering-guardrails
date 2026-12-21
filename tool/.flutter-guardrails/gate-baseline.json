@@ -49,6 +49,12 @@
       "strong": 9,
       "skipped": 0
     },
+    "test/pr_and_watch_test.dart": {
+      "tests": 5,
+      "expects": 33,
+      "strong": 33,
+      "skipped": 0
+    },
     "test/project_rules_test.dart": {
       "tests": 5,
       "expects": 9,

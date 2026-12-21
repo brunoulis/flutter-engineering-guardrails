@@ -89,7 +89,10 @@ jobs:
           aot_json=$("$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --path test/set_state_callback_test.dart --format json)
           printf '%s' "$aot_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["resolution"]=="resolved", d["resolution"]; assert d["counts_by_priority"].get("P1")==3, d["counts_by_priority"]'
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format agent > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format pr > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format guardrails > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" gate --root tool --skip format,analyze,test --format pr > /dev/null
+          "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" watch --root examples/async_lifecycle --once > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" rules --root examples/async_lifecycle > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" explain undisposed-controller > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" doctor --root examples/async_lifecycle > /dev/null
@@ -115,8 +118,14 @@ jobs:
             if ($aotJson.counts_by_priority.P1 -ne 3) { throw "Expected 3 P1 findings under AOT, got $($aotJson.counts_by_priority.P1)" }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format agent | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 agent exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format pr | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 pr exited $LASTEXITCODE" }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format guardrails | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 guardrails exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" gate --root tool --skip format,analyze,test --format pr | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 gate pr exited $LASTEXITCODE" }
+            & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" watch --root examples/async_lifecycle --once | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 watch exited $LASTEXITCODE" }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" rules --root examples/async_lifecycle | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 rules exited $LASTEXITCODE" }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" explain undisposed-controller | Out-Null

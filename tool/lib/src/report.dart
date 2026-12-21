@@ -243,6 +243,95 @@ String renderAgent(
   return s.toString();
 }
 
+String _md(String text) => text.replaceAll('|', r'\|').replaceAll('\n', ' ');
+
+/// Compact GitHub PR Markdown comment table for `flutter_rails_audit`.
+String renderPrMarkdown(
+  ProjectReport r, {
+  BaselineDiff? diff,
+  String? failOn,
+  int limit = 10,
+  String? changedBase,
+}) {
+  final active = diff?.added ?? r.findings;
+  final knownCount = diff?.known.length ?? 0;
+  final failed =
+      failOn != null && active.any((f) => f.priority.compareTo(failOn) <= 0);
+  final badge = failOn == null ? '' : (failed ? ' — FAIL' : ' — PASS');
+
+  final s = StringBuffer()..writeln('### flutter_rails_audit$badge\n');
+  final scopePart = changedBase == null
+      ? ''
+      : ' · Scope: `changed vs $changedBase`';
+  s.writeln(
+    'Root: `${r.root}` · Scopes: `${r.scopes.join(', ')}` · '
+    'Files: ${r.scannedFiles} · Types: `${r.resolution}`$scopePart\n',
+  );
+
+  final counts = <String, int>{};
+  final groups = <(String, String, String), List<Finding>>{};
+  var omittedP3 = 0;
+  for (final f in active) {
+    counts[f.priority] = (counts[f.priority] ?? 0) + 1;
+    if (f.priority == 'P3') {
+      omittedP3++;
+      continue;
+    }
+    groups.putIfAbsent((f.priority, f.rule, f.path), () => []).add(f);
+  }
+  final sortedPriorities = counts.keys.toList()..sort();
+  final summaryParts = <String>[
+    if (sortedPriorities.isEmpty)
+      'none'
+    else
+      sortedPriorities.map((k) => '${counts[k]} $k').join(', '),
+    if (knownCount > 0) '$knownCount baseline',
+    if (omittedP3 > 0) '$omittedP3 P3 omitted',
+  ];
+  s.writeln('**Findings:** ${summaryParts.join('; ')}');
+
+  final keys = groups.keys.toList()
+    ..sort((a, b) {
+      final c1 = a.$1.compareTo(b.$1);
+      if (c1 != 0) return c1;
+      final c2 = a.$2.compareTo(b.$2);
+      if (c2 != 0) return c2;
+      return a.$3.compareTo(b.$3);
+    });
+
+  if (keys.isNotEmpty) {
+    s
+      ..writeln()
+      ..writeln('| Priority | Rule | Location | Suggested check |')
+      ..writeln('| --- | --- | --- | --- |');
+    for (final key in keys.take(limit)) {
+      final hits = groups[key]!;
+      final lines = hits.map((f) => f.line).toList()..sort();
+      final shownLines = lines.take(8).join(',');
+      final more = lines.length > 8 ? ' (+${lines.length - 8})' : '';
+      final loc = '${key.$3}:$shownLines$more';
+      s.writeln(
+        '| ${key.$1} | `${key.$2}` | `${_md(loc)}` | '
+        '${_md(_excerpt(hits.first.check, 100))} |',
+      );
+    }
+    if (keys.length > limit) {
+      s.writeln(
+        '\n_... ${keys.length - limit} more group(s); raise `--limit`._',
+      );
+    }
+  }
+  if (r.parseErrors.isNotEmpty) {
+    s.writeln(
+      '\n**Parse errors:** ${r.parseErrors.length} file(s) had syntax errors.',
+    );
+  }
+  if (failOn != null) {
+    s.writeln('\n**Gate (`--fail-on $failOn`):** ${failed ? 'FAIL' : 'PASS'}');
+  }
+  return s.toString();
+}
+
 const _sarifLevel = {'P0': 'error', 'P1': 'error', 'P2': 'warning'};
 
 /// SARIF 2.1.0, one result per finding. With [diff], `baselineState` is

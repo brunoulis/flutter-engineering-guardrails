@@ -65,7 +65,7 @@ final _gateParser = ArgParser()
   ..addOption(
     'format',
     abbr: 'f',
-    allowed: ['text', 'json'],
+    allowed: ['text', 'json', 'pr'],
     defaultsTo: 'text',
     help: 'Output format.',
   )
@@ -984,6 +984,43 @@ Future<int> runGateCli(
       'checks': [for (final c in checks) c.toJson()],
       'baseline': {'path': baselinePath, 'written': baselineWritten},
     });
+  } else if (args.option('format') == 'pr') {
+    String mdCell(String text) =>
+        text.replaceAll('|', r'\|').replaceAll('\n', ' ');
+    final badge = failedIds.isEmpty ? 'PASS' : 'FAIL';
+    final buf = StringBuffer()
+      ..writeln('### flutter_rails_audit gate — $badge\n')
+      ..writeln('| Check | Status | Summary |')
+      ..writeln('| --- | --- | --- |');
+    for (final c in checks) {
+      buf.writeln('| `${c.id}` | ${c.status} | ${mdCell(c.summary)} |');
+    }
+    final failedChecks = checks.where((c) => c.status == 'FAIL').toList();
+    if (failedChecks.isNotEmpty) {
+      buf.writeln('\n#### Action required\n');
+      for (final c in failedChecks) {
+        buf.writeln('- **`${c.id}`** — ${mdCell(c.summary)}');
+        for (final d in c.details.take(limit)) {
+          buf.writeln('  - `${d.replaceAll('`', "'").replaceAll('\n', ' ')}`');
+        }
+        if (c.details.length > limit) {
+          buf.writeln(
+            '  - _... ${c.details.length - limit} more (`--limit N`)_',
+          );
+        }
+        if (c.fix != null) {
+          buf.writeln('  - fix: `${c.fix!.replaceAll('`', "'")}`');
+        }
+      }
+    }
+    if (notes.isNotEmpty) {
+      buf.writeln('\n#### Notes\n');
+      for (final n in notes) {
+        buf.writeln('- ${mdCell(n)}');
+      }
+    }
+    buf.writeln('\n`$verdict`');
+    rendered = buf.toString();
   } else {
     final buf = StringBuffer();
     for (final c in checks) {
