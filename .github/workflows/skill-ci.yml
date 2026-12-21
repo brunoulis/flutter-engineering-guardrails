@@ -47,6 +47,8 @@ jobs:
       - name: Test lifecycle behavior
         working-directory: examples/async_lifecycle
         run: flutter test --no-pub
+      - name: Run gate end to end on a Flutter package
+        run: dart run tool/bin/flutter_rails_audit.dart gate --root examples/async_lifecycle --skip format
       - name: Validate repo docs, versions, and guardrails schema (POSIX)
         if: runner.os != 'Windows'
         shell: sh

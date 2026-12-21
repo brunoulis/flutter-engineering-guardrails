@@ -195,7 +195,55 @@ dependencies:
     };
     final (code, _, _) = await runGate([], runner: spy());
     expect(code, 0);
-    expect(calls, contains('flutter analyze --no-pub'));
+    expect(calls, contains('flutter analyze --no-pub --no-fatal-infos'));
     expect(calls, contains('flutter test --no-pub'));
+  });
+
+  test('process runner starts .bat tools such as flutter on Windows', () async {
+    await File(p.join(root.path, 'rails_fake_tool.bat'))
+        .writeAsString('@echo ran %1\r\n@exit /b 3\r\n');
+    final res = await runGateProcess(p.join(root.path, 'rails_fake_tool'), [
+      'analyze',
+    ], workingDirectory: root.path);
+    expect(res.exitCode, 3);
+    expect(res.stdout, contains('ran analyze'));
+  }, testOn: 'windows');
+
+  test('process runner reports a missing tool instead of throwing', () async {
+    final res = await runGateProcess(
+      'rails_missing_tool',
+      const [],
+      workingDirectory: root.path,
+    );
+    expect(res.exitCode, isNot(0));
+    expect(res.stderr, contains('rails_missing_tool'));
+  });
+
+  test('analyze shows info notices without failing', () async {
+    ProcessRunner withInfo(int analyzeExit, String extra) =>
+        (exe, args, {required workingDirectory}) async =>
+            args.first == 'analyze'
+            ? (
+                exitCode: analyzeExit,
+                stdout:
+                    '   info - old import - lib/a.dart:1:1 - deprecated\n'
+                    '   info • old call • lib/b.dart:2:1 • deprecated\n$extra',
+                stderr: '',
+              )
+            : (exitCode: 0, stdout: '+1: All tests passed!\n', stderr: '');
+
+    final (code, out, _) = await runGate([], runner: withInfo(0, ''));
+    expect(code, 0);
+    expect(out, matches(RegExp(r'pass +analyze +dart, 2 info notice\(s\)')));
+    expect(out, contains('lib/a.dart:1:1'));
+
+    // Blocking diagnostics come first, so --limit cannot hide them.
+    final (failCode, failOut, _) = await runGate([
+      '--limit',
+      '1',
+    ], runner: withInfo(1, 'warning - unused - lib/c.dart:3:1 - unused\n'));
+    expect(failCode, 1);
+    expect(failOut, contains('lib/c.dart:3:1'));
+    expect(failOut, isNot(contains('lib/a.dart:1:1')));
   });
 }

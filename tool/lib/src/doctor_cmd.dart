@@ -36,10 +36,15 @@ _DoctorCheck _probeTool(
   List<String> args, {
   String missingStatus = 'warn',
 }) {
+  if (_findOnPath(exe) == null) {
+    return _DoctorCheck(id, missingStatus, '$exe not found on PATH');
+  }
   try {
     final res = Process.runSync(
       exe,
       args,
+      // Flutter's bundled `dart` is a .bat file on Windows.
+      runInShell: Platform.isWindows,
       stdoutEncoding: utf8,
       stderrEncoding: utf8,
     );

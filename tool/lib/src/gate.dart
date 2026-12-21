@@ -23,6 +23,7 @@ typedef ProcessRunner = Future<CommandOutput> Function(
 
 const _skippable = ['format', 'analyze', 'test'];
 const _stallAfter = 3;
+final _infoNotice = RegExp(r'^info\s+[-•]\s');
 const _defaultBaselineRel = '.flutter-guardrails/gate-baseline.json';
 const _historyRel = '.flutter-guardrails/gate-history.jsonl';
 const _historyGitignoreRel = '.flutter-guardrails/.gitignore';
@@ -386,23 +387,39 @@ class _TestCountVisitor extends RecursiveAstVisitor<void> {
   }
 }
 
-Future<CommandOutput> _defaultRunner(
+/// Runs one gate command and captures its output.
+///
+/// On Windows the Flutter SDK ships `flutter` (and `dart`) as `.bat` files,
+/// which only the shell can find by bare name. A missing executable is returned
+/// as a failed command so the gate reports a FAIL check instead of crashing.
+Future<CommandOutput> runGateProcess(
   String executable,
   List<String> args, {
   required String workingDirectory,
 }) async {
-  final res = await Process.run(
-    executable,
-    args,
-    workingDirectory: workingDirectory,
-    stdoutEncoding: utf8,
-    stderrEncoding: utf8,
-  );
-  return (
-    exitCode: res.exitCode,
-    stdout: '${res.stdout}',
-    stderr: '${res.stderr}',
-  );
+  // cmd.exe writes its own messages in the OEM code page, not UTF-8.
+  const lenientUtf8 = Utf8Codec(allowMalformed: true);
+  try {
+    final res = await Process.run(
+      executable,
+      args,
+      workingDirectory: workingDirectory,
+      runInShell: Platform.isWindows,
+      stdoutEncoding: lenientUtf8,
+      stderrEncoding: lenientUtf8,
+    );
+    return (
+      exitCode: res.exitCode,
+      stdout: '${res.stdout}',
+      stderr: '${res.stderr}',
+    );
+  } on ProcessException catch (e) {
+    return (
+      exitCode: 127,
+      stdout: '',
+      stderr: 'cannot start $executable: ${e.message}',
+    );
+  }
 }
 
 List<String> _collectDartFiles(String root, String dirName) {
@@ -614,7 +631,7 @@ Future<int> runGateCli(
   }
   final root = p.normalize(Directory(rootArg).resolveSymbolicLinksSync());
   final failOn = args.option('fail-on')!;
-  final runProc = runner ?? _defaultRunner;
+  final runProc = runner ?? runGateProcess;
   final flutterPkg = isFlutterPackage(root);
 
   final baselineArg = args.option('gate-baseline');
@@ -690,14 +707,30 @@ Future<int> runGateCli(
     checks.add(GateCheck(id: 'analyze', status: 'skip', summary: '--skip'));
   } else {
     final exe = flutterPkg ? 'flutter' : 'dart';
-    final cmdArgs = flutterPkg ? ['analyze', '--no-pub'] : ['analyze'];
+    // `dart analyze` already passes with info notices; make Flutter match.
+    final cmdArgs = flutterPkg
+        ? ['analyze', '--no-pub', '--no-fatal-infos']
+        : ['analyze'];
     final res = await runProc(exe, cmdArgs, workingDirectory: root);
+    final lines = [
+      for (final l in '${res.stdout}\n${res.stderr}'.split(RegExp(r'\r?\n')))
+        if (l.trim().isNotEmpty) l.trim(),
+    ];
+    final infos = lines.where(_infoNotice.hasMatch).toList();
     if (res.exitCode == 0) {
-      checks.add(GateCheck(id: 'analyze', status: 'pass', summary: exe));
+      checks.add(
+        GateCheck(
+          id: 'analyze',
+          status: 'pass',
+          summary: infos.isEmpty ? exe : '$exe, ${infos.length} info notice(s)',
+          details: infos,
+        ),
+      );
     } else {
       final details = [
-        for (final l in '${res.stdout}\n${res.stderr}'.split(RegExp(r'\r?\n')))
-          if (l.trim().isNotEmpty) l.trim(),
+        for (final l in lines)
+          if (!_infoNotice.hasMatch(l)) l,
+        ...infos,
       ];
       checks.add(
         GateCheck(

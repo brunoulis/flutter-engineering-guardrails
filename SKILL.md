@@ -18,8 +18,30 @@ Work from the affected pubspec, callers and resolved SDK. Keep pure Dart indepen
 
 Test the public contract across both immediate and deferred scheduling. To exercise a join, hold the first write open with a Completer and wait for the writer-start event before joining. A synchronous throw may already have finished when flush returns; a later call can legitimately be a new attempt. Await an observable event before inspecting calls.
 
-Use the affected analyzer and tests; on memory-constrained machines, run heavy Dart/Flutter commands sequentially and launch the bundled auditor via `scripts/run-audit.sh` (or `scripts/run-audit.ps1`), which prefers the compiled AOT binary in `bin/`. For fast iteration use `--format agent` with `--changed` (or `--changed-base REF`), `--format pr` for compact GitHub PR comments, or `watch --root .` for incremental delta polling; for done-checks use `gate --root .` (also supports `--format pr`); read and record project rules via `rules --root .` (`dart/RULES.md`). Use `explain [rule]`, `doctor --root .`, and `init --root .` for rule playbooks, environment checks, and `.flutter-rails.yaml` generation.
+## Run the checks
 
-**Token budget:** never print `--format json`, `sarif`, or `guardrails` to stdout to read them yourself—use `--format agent`, `watch`, or `gate`, and pass `--output FILE` for CI artifacts.
+`<skill-dir>` is the folder that holds this file (the "Base directory" line, when the host prints one). The user's project is somewhere else, so give the launcher its full path and run it from the project root. On a host without a POSIX shell use `scripts/run-audit.ps1` with the same arguments.
 
-Mode (load only the active one): [audit](modes/audit.md), [implement](modes/implement.md), [refactor](modes/refactor.md), [deep-refactor](modes/deep-refactor.md). Open [engineering-guide.md](engineering-guide.md) only for wider audits, R0a version migrations, or cross-cutting architecture; for [lifecycle](references/async-lifecycle-and-errors.md) or [native bridges](references/native-bridge-contracts.md), read only the relevant section. Keep audits read-only unless edits are requested. Confirm a defect with a reachable trigger, violated contract and failing outcome; check the nearest valid case. Report what ran and any uncovered scope. A review can finish with zero confirmed defects.
+| Need | Command |
+|---|---|
+| Leads the analyzer has no lint for (`--changed` limits it to the current diff) | `sh "<skill-dir>/scripts/run-audit.sh" --root . --format agent` |
+| Done-check: format, analyze, tests, audit, test count | `sh "<skill-dir>/scripts/run-audit.sh" gate --root .` |
+| Playbook for one reported rule | `sh "<skill-dir>/scripts/run-audit.sh" explain <rule>` |
+| Read, or record with `--add "..."`, the project's own rules | `sh "<skill-dir>/scripts/run-audit.sh" rules --root .` |
+
+The launcher sets memory limits and resolves its own dependencies on first use. An audit exits 0 whatever it finds; `gate` exits 1 when a check fails. `gate` runs the project's tests and keeps its state in `.flutter-guardrails/` in the project, so use it when you may write there and mention the folder in your report. Exit 75 or 127 means the auditor could not start: continue with the project's own analyzer and tests and the searches in [refactor-audit](references/refactor-audit.md). For `watch`, `doctor`, `init` and PR output, run it with `--help`.
+
+Read auditor results with `--format agent` or `gate`. The `json`, `sarif` and `guardrails` formats are for CI: send them to a file with `--output FILE`.
+
+## Pick a mode
+
+Load only the active one: [audit](modes/audit.md) to review or diagnose, [implement](modes/implement.md) for a feature or bug fix, [refactor](modes/refactor.md) for cleanup that keeps behavior, [deep-refactor](modes/deep-refactor.md) for architecture work the user asked for. When the skill is invoked with arguments, a leading mode name selects the mode and the rest is the scope.
+
+Open [engineering-guide.md](engineering-guide.md) only for wider audits, R0a version migrations, or cross-cutting architecture; for [lifecycle](references/async-lifecycle-and-errors.md) or [native bridges](references/native-bridge-contracts.md), read only the relevant section. Keep audits read-only unless edits are requested. Confirm a defect with a reachable trigger, violated contract and failing outcome; check the nearest valid case. Report what ran and any uncovered scope. A review can finish with zero confirmed defects.
+
+## Use what the host offers
+
+- **Dart/Flutter MCP or LSP tools available:** use them for symbol lookup, references and the source of resolved packages.
+- **A running Flutter app is reachable and the change affects UI:** hot reload, read the runtime errors and look at the screen before calling it done.
+- **An audit spans several packages and subagents are available:** give each package to one read-only subagent with the audit mode file, then check every P0/P1 claim against the code yourself before reporting it.
+- **Independent checks:** run them at the same time when the launcher recommends `-j 2` or more; run them one after another at `-j 1`.
