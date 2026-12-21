@@ -184,7 +184,9 @@ if ($useAot) {
 $packageConfig = Join-Path $ToolDir '.dart_tool\package_config.json'
 if (-not $hasHelp -and -not (Test-Path -LiteralPath $packageConfig)) {
   Write-Notice '[flutter-rails] Preparing tool dependencies (dart pub get --enforce-lockfile)...'
-  & $dartCmd.Source "--old_gen_heap_size=$heapMb" pub get --directory $ToolDir --enforce-lockfile 1>&2
+  # Windows PowerShell 5.1 cannot parse `1>&2`, so forward stdout line by line.
+  & $dartCmd.Source "--old_gen_heap_size=$heapMb" pub get --directory $ToolDir --enforce-lockfile |
+    ForEach-Object { Write-Notice "$_" }
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 

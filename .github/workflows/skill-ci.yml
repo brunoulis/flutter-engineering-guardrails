@@ -102,6 +102,10 @@ jobs:
           ./install.sh --project "$tmp_proj" --uninstall
           test ! -e "$tmp_proj/.agents/skills/flutter-engineering-guardrails"
           test ! -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
+      - name: Smoke test the wrapper on Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\scripts\run-audit.ps1 explain undisposed-controller
       - name: Smoke test Windows installer and RAM-safe wrapper
         if: runner.os == 'Windows'
         shell: pwsh
