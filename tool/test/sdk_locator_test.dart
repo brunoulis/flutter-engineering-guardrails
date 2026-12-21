@@ -4,6 +4,8 @@ import 'package:flutter_rails_audit/src/sdk_locator.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+// Lookups through a real PATH use the host separator: splitting `C:\...` on `:`
+// only works by accident when the cwd is on the same drive as the temp directory.
 void main() {
   late Directory temp;
 
@@ -76,7 +78,7 @@ void main() {
         findDartSdkPath(
           environment: {'PATH': binDir},
           resolvedExecutable: aotExe,
-          isWindows: false,
+          isWindows: Platform.isWindows,
         ),
         bundledSdk,
       );
@@ -106,7 +108,7 @@ void main() {
         findDartSdkPath(
           environment: {'PATH': binDir},
           resolvedExecutable: aotExe,
-          isWindows: false,
+          isWindows: Platform.isWindows,
         ),
         standalone,
       );
@@ -115,7 +117,7 @@ void main() {
         findDartSdkPath(
           environment: {'PATH': p.join(temp.path, 'empty_bin')},
           resolvedExecutable: aotExe,
-          isWindows: false,
+          isWindows: Platform.isWindows,
         ),
         isNull,
       );
