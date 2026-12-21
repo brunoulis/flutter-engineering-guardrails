@@ -630,7 +630,7 @@ copy_runtime_payload() {
     fi
   done
 
-  for dir in references templates scripts; do
+  for dir in modes references templates scripts; do
     if [ -d "$src/$dir" ]; then
       cp -R "$src/$dir" "$dst/$dir"
     fi

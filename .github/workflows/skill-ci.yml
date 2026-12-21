@@ -82,6 +82,7 @@ jobs:
           trap 'rm -rf "$tmp_proj"' EXIT
           ./install.sh --source . --project "$tmp_proj" --all --with-tool
           test -f "$tmp_proj/.agents/skills/flutter-engineering-guardrails/SKILL.md"
+          test -f "$tmp_proj/.agents/skills/flutter-engineering-guardrails/modes/audit.md"
           test -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
           test ! -d "$tmp_proj/.agents/skills/flutter-engineering-guardrails/assets"
           test -x "$tmp_proj/.agents/skills/flutter-engineering-guardrails/bin/flutter_rails_audit"
@@ -108,6 +109,7 @@ jobs:
           try {
             .\install.ps1 -Source . -Project $tmpProj -All -WithTool
             if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\SKILL.md")) { throw 'Missing canonical SKILL.md' }
+            if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\modes\audit.md")) { throw 'Missing modes/audit.md' }
             if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\assets") { throw 'assets should be excluded' }
             if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\bin\flutter_rails_audit.exe")) { throw 'Missing compiled AOT binary' }
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" --root examples/async_lifecycle --format json | Out-Null

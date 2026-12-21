@@ -244,6 +244,7 @@ The wrapper prefers a fresh native AOT binary at `bin/flutter_rails_audit[.exe]`
 | Path | Purpose |
 | --- | --- |
 | [`SKILL.md`](SKILL.md) | Compact entry point, core contract, and routing to deeper guides |
+| [`modes/`](modes/) | Compact per-mode workflows (`audit`, `implement`, `refactor`, `deep-refactor`) loaded one at a time |
 | [`engineering-guide.md`](engineering-guide.md) | Non-negotiable rails (R0–R11), version-aware dependency policy, modes, and reference routing table |
 | [`references/`](references/) | Focused on-demand guides for Dart language/API contracts, async/I/O, discovery, architecture, Flutter UI/state, native bridges, refactoring, testing, CI, and evidence |
 | [`templates/`](templates/) | Project profile, audit/refactor/review formats, prompts, always-on rule snippet, and separate Dart/Flutter `analysis_options` templates |

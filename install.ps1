@@ -423,7 +423,7 @@ try {
       Copy-Item -LiteralPath $srcFile -Destination (Join-Path $payloadDir $f) -Force
     }
   }
-  foreach ($d in @('references', 'templates', 'scripts')) {
+  foreach ($d in @('modes', 'references', 'templates', 'scripts')) {
     $srcSub = Join-Path $stagingSrc $d
     if (Test-Path -LiteralPath $srcSub -PathType Container) {
       Copy-Item -LiteralPath $srcSub -Destination (Join-Path $payloadDir $d) -Recurse -Force
