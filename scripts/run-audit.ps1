@@ -13,10 +13,13 @@ All wrapper notices are written to stderr so stdout stays clean for JSON/SARIF/a
 [CmdletBinding(PositionalBinding = $false)]
 param(
   [Parameter(ValueFromRemainingArguments = $true)]
-  [string[]]$AuditArgs = @()
+  [object[]]$AuditArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
+
+# PowerShell turns an unquoted `a,b` into an array; restore the comma list the CLI expects.
+$AuditArgs = @($AuditArgs | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { "$_" } })
 $CriticalAvailMb = 384
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
