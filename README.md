@@ -7,8 +7,8 @@
 *Rails to prevent mistakes, not rails to impose style.*
 
 [![CI](https://github.com/brunoulis/flutter-engineering-guardrails/actions/workflows/skill-ci.yml/badge.svg)](https://github.com/brunoulis/flutter-engineering-guardrails/actions/workflows/skill-ci.yml)
-![Skill v1.2.0](https://img.shields.io/badge/skill-v1.2.0-02569B?style=flat-square)
-![Auditor v2.1.0](https://img.shields.io/badge/auditor-v2.1.0-0175C2?style=flat-square)
+![Skill v1.3.0](https://img.shields.io/badge/skill-v1.3.0-02569B?style=flat-square)
+![Auditor v2.2.0](https://img.shields.io/badge/auditor-v2.2.0-0175C2?style=flat-square)
 ![Tool Dart >=3.13](https://img.shields.io/badge/tool%20Dart-%3E%3D3.13-13B9FD?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
@@ -190,7 +190,7 @@ dart run <skill>/tool/bin/flutter_rails_audit.dart --root . --low-memory
 - `watch` polls changed `.dart` files (falling back to `--path` scopes outside Git), prints compact agent output on cycle 1, and prints only finding deltas thereafter (`--interval-ms`, `--once`, `--max-cycles`).
 - `--format guardrails` exports the shared family v1 schema ([contracts/README.md](contracts/README.md)); empty scopes, parse errors, skipped files, and incremental `--changed` runs report `INCOMPLETE` with explicit omissions, and `runtime-tests` stays `UNVERIFIED`.
 - `--changed` / `--changed-base REF` scans only non-generated `.dart` files changed against `REF` (default `HEAD`, including untracked files and unborn `HEAD`). It cannot be combined with `--write-baseline`.
-- `gate` enforces `format`, `analyze` (errors and warnings fail; `info` notices are listed and counted, not blocking), `test` (with `--repeat N` intermittent detection), `source` parsing, AST `UnimplementedError` detection (`unfinished`), `audit`, and a `test-count` ratchet backed by `.flutter-guardrails/gate-baseline.json` (merged with `HEAD`) plus 3-change `stalled:` detection (`.flutter-guardrails/gate-history.jsonl`).
+- `gate` enforces `format`, `analyze` (errors and warnings fail; `info` notices are listed and counted, not blocking), `test` (with `--repeat N` intermittent detection), `source` parsing, AST `UnimplementedError` detection (`unfinished`), `audit`, a `test-count` ratchet backed by `.flutter-guardrails/gate-baseline.json` (merged with `HEAD`; pass `--no-update-baseline` for parallel worktree workers or read-only CI), optional `--write-scope GLOB` + `--base REF` ownership checks, and 3-change `stalled:` detection (`.flutter-guardrails/gate-history.jsonl`).
 - `rules` manages `- ` bullets in `dart/RULES.md` (with `--add` deduplication and `text`/`json` output).
 - `explain` lists every rule or prints one rule's full playbook (*why*, *keep*, *minimal*, *structural*, *verify*).
 - `doctor` checks the auditor runtime mode (`aot`/`jit`), Dart, Flutter, Git, `ripgrep`, `pubspec.yaml`, `.flutter-rails.yaml`, baseline, and rules.
@@ -247,7 +247,7 @@ The wrapper prefers a fresh native AOT binary at `bin/flutter_rails_audit[.exe]`
 | [`modes/`](modes/) | Compact per-mode workflows (`audit`, `implement`, `refactor`, `deep-refactor`) loaded one at a time |
 | [`engineering-guide.md`](engineering-guide.md) | Non-negotiable rails (R0–R11), version-aware dependency policy, modes, and reference routing table |
 | [`references/`](references/) | Focused on-demand guides for Dart language/API contracts, async/I/O, discovery, architecture, Flutter UI/state, native bridges, refactoring, testing, CI, and evidence |
-| [`templates/`](templates/) | Project profile, audit/refactor/review formats, prompts, always-on rule snippet, and separate Dart/Flutter `analysis_options` templates |
+| [`templates/`](templates/) | Project profile, audit/refactor/review formats, prompts, always-on rule snippet, separate Dart/Flutter `analysis_options`, and opt-in [subagent templates](templates/subagents/README.md) |
 | [`scripts/`](scripts/) | RAM-safe audit wrappers (`run-audit.sh`, `run-audit.ps1`) |
 | [`tool/`](tool/) | `flutter_rails_audit` read-only Dart audit tool built on `package:analyzer`, plus its unit/CLI tests |
 | [`examples/`](examples/) | Executable regression fixture ([`examples/async_lifecycle/`](examples/async_lifecycle/)) |

@@ -84,6 +84,22 @@ final _gateParser = ArgParser()
     'gate-baseline',
     help: 'Test-count baseline file (default ROOT/$_defaultBaselineRel).',
   )
+  ..addFlag(
+    'no-update-baseline',
+    negatable: false,
+    help:
+        'Check against the existing baseline without writing updates '
+        '(for parallel worktree workers and read-only CI).',
+  )
+  ..addMultiOption(
+    'write-scope',
+    help: 'Glob(s) of files a change may touch (repeatable).',
+  )
+  ..addOption(
+    'base',
+    defaultsTo: 'HEAD',
+    help: 'Git revision --write-scope compares against (default HEAD).',
+  )
   ..addOption(
     'large-file-lines',
     defaultsTo: '700',
@@ -587,6 +603,12 @@ Future<int> runGateCli(
     return 64;
   }
 
+  if (args.rest.isNotEmpty) {
+    return usageError(
+      'Unexpected positional arguments: ${args.rest.join(' ')}',
+    );
+  }
+
   final skipSet = <String>{};
   for (final raw in args.multiOption('skip')) {
     for (final part in raw.split(',')) {
@@ -624,6 +646,16 @@ Future<int> runGateCli(
   final lowMemory = args.flag('low-memory');
   final resolve = lowMemory ? false : args.flag('resolve');
   if (lowMemory) maxMemoryMb ??= 512;
+  final noUpdateBaseline = args.flag('no-update-baseline');
+  final writeScope = [
+    for (final raw in args.multiOption('write-scope'))
+      for (final part in raw.split(','))
+        if (part.trim().isNotEmpty) part.trim(),
+  ];
+  if (args.wasParsed('write-scope') && writeScope.isEmpty) {
+    return usageError('--write-scope requires at least one non-empty glob.');
+  }
+  final baseRef = args.option('base')!;
 
   final rootArg = args.option('root')!;
   if (!Directory(rootArg).existsSync()) {
@@ -952,6 +984,57 @@ Future<int> runGateCli(
     );
   }
 
+  // 8. write-scope (optional: enforces worker file ownership against --base)
+  if (writeScope.isNotEmpty) {
+    try {
+      final changed = await gitChangedAllFiles(root, base: baseRef);
+      final nonExempt = [
+        for (final f in changed)
+          if (!f.startsWith('.flutter-guardrails/') &&
+              !f.contains('/.flutter-guardrails/') &&
+              f != 'dart/RULES.md' &&
+              !f.endsWith('/dart/RULES.md'))
+            f,
+      ];
+      final outside = [
+        for (final f in nonExempt)
+          if (!writeScope.any((g) => matchesGlob(g, f)))
+            '$f: outside --write-scope',
+      ];
+      if (outside.isEmpty) {
+        checks.add(
+          GateCheck(
+            id: 'write-scope',
+            status: 'pass',
+            summary:
+                '${nonExempt.length} changed file(s) against $baseRef, all within --write-scope',
+          ),
+        );
+      } else {
+        checks.add(
+          GateCheck(
+            id: 'write-scope',
+            status: 'FAIL',
+            summary:
+                '${outside.length} changed file(s) outside the agreed scope',
+            details: outside,
+            fix: 'revert those changes, or ask the user to widen --write-scope',
+          ),
+        );
+      }
+    } on FormatException catch (e) {
+      checks.add(
+        GateCheck(
+          id: 'write-scope',
+          status: 'FAIL',
+          summary: 'changed files could not be listed',
+          details: [e.message],
+          fix: 'run gate inside a Git work tree with a valid --base, or remove --write-scope',
+        ),
+      );
+    }
+  }
+
   final failedIds = [
     for (final c in checks)
       if (c.status == 'FAIL') c.id,
@@ -969,14 +1052,20 @@ Future<int> runGateCli(
   if (failedIds.isEmpty) {
     final next = _GateBaseline(currentCounts);
     if (previous != next) {
-      try {
-        await baselineFile.parent.create(recursive: true);
-        await baselineFile.writeAsString('${next.toJsonString()}\n');
-        baselineWritten = true;
-        notes.add('baseline: wrote ${baselineFile.path}');
-      } on FileSystemException catch (e) {
-        err.writeln('Error: cannot write ${baselineFile.path}: ${e.message}');
-        return 74;
+      if (noUpdateBaseline) {
+        notes.add(
+          'baseline: unchanged (--no-update-baseline; ${baselineFile.path} not written)',
+        );
+      } else {
+        try {
+          await baselineFile.parent.create(recursive: true);
+          await baselineFile.writeAsString('${next.toJsonString()}\n');
+          baselineWritten = true;
+          notes.add('baseline: wrote ${baselineFile.path}');
+        } on FileSystemException catch (e) {
+          err.writeln('Error: cannot write ${baselineFile.path}: ${e.message}');
+          return 74;
+        }
       }
     }
   }

@@ -8,7 +8,7 @@ description: >-
 license: MIT
 compatibility: Dart SDK for Dart checks; Flutter SDK for Flutter packages. Bundled auditor requires Dart >=3.13.0 <4.0.0 (independent of target SDK).
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   family: "engineering-guardrails"
 ---
 
@@ -43,5 +43,5 @@ Open [engineering-guide.md](engineering-guide.md) only for wider audits, R0a ver
 
 - **Dart/Flutter MCP or LSP tools available:** use them for symbol lookup, references and the source of resolved packages.
 - **A running Flutter app is reachable and the change affects UI:** hot reload, read the runtime errors and look at the screen before calling it done.
-- **An audit spans several packages and subagents are available:** give each package to one read-only subagent with the audit mode file, then check every P0/P1 claim against the code yourself before reporting it.
+- **Orchestration & subagents:** stay single-agent for focused single-package edits. For multi-package audits (one read-only subagent per package; verify every P0/P1 claim against code yourself), parallel worktree writers (`--write-scope` + `--no-update-baseline`), clean-context adversarial review, or compaction recovery, load [agent-workflow](references/agent-workflow.md).
 - **Independent checks:** run them at the same time when the launcher recommends `-j 2` or more; run them one after another at `-j 1`.

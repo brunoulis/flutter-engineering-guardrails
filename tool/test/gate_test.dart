@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_rails_audit/src/cli.dart';
 import 'package:flutter_rails_audit/src/gate.dart';
+import 'package:flutter_rails_audit/src/git_scope.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -246,4 +247,272 @@ dependencies:
     expect(failOut, contains('lib/c.dart:3:1'));
     expect(failOut, isNot(contains('lib/a.dart:1:1')));
   });
+
+  test('matchesGlob handles exact paths, *, **, and ?', () {
+    expect(matchesGlob('lib/auth/**', 'lib/auth/login.dart'), isTrue);
+    expect(matchesGlob('lib/auth/**', 'lib/auth/sub/token.dart'), isTrue);
+    expect(matchesGlob('lib/auth/**', 'lib/billing/invoice.dart'), isFalse);
+    expect(matchesGlob('lib/**/*.dart', 'lib/sample.dart'), isTrue);
+    expect(matchesGlob('lib/**/*.dart', 'lib/a/b/c.dart'), isTrue);
+    expect(matchesGlob('test/*_test.dart', 'test/sample_test.dart'), isTrue);
+    expect(
+      matchesGlob('test/*_test.dart', 'test/sub/sample_test.dart'),
+      isFalse,
+    );
+    expect(matchesGlob('lib/?.dart', 'lib/a.dart'), isTrue);
+    expect(matchesGlob('lib/?.dart', 'lib/ab.dart'), isFalse);
+    // Non-segment-bounded **/ must not make the slash optional.
+    expect(matchesGlob('lib/auth**/index.dart', 'lib/authindex.dart'), isFalse);
+    expect(
+      matchesGlob('lib/auth**/index.dart', 'lib/auth_v2/index.dart'),
+      isTrue,
+    );
+    // Windows separators, leading ./, and regex metacharacters.
+    expect(matchesGlob(r'.\lib\a+b(1).dart', 'lib/a+b(1).dart'), isTrue);
+    expect(matchesGlob('lib/a+b(1).dart', 'lib/aab1.dart'), isFalse);
+  });
+
+  test(
+    '--write-scope rejects empty globs and unexpected positional args',
+    () async {
+      final (emptyCode, _, emptyErr) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        ' , ',
+      ]);
+      expect(emptyCode, 64);
+      expect(
+        emptyErr,
+        contains('--write-scope requires at least one non-empty glob'),
+      );
+
+      final (posCode, _, posErr) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        'lib/**',
+        'test/**',
+      ]);
+      expect(posCode, 64);
+      expect(posErr, contains('Unexpected positional arguments'));
+    },
+  );
+
+  test('--no-update-baseline enforces ratchet without creating or modifying baseline', () async {
+    final baseline = File(
+      p.join(root.path, '.flutter-guardrails', 'gate-baseline.json'),
+    );
+
+    final (c0, out0, _) = await runGate([
+      '--skip',
+      'format,analyze,test',
+      '--no-update-baseline',
+      '--format',
+      'json',
+    ]);
+    expect(c0, 0, reason: out0);
+    expect(baseline.existsSync(), isFalse);
+    final parsed0 = jsonDecode(out0) as Map<String, Object?>;
+    expect((parsed0['baseline'] as Map)['written'], isFalse);
+    expect(
+      (parsed0['notes'] as List).join('\n'),
+      contains('--no-update-baseline'),
+    );
+
+    // Create baseline normally, then add a test and verify --no-update-baseline preserves it.
+    final (c1, _, _) = await runGate(['--skip', 'format,analyze,test']);
+    expect(c1, 0);
+    final before = baseline.readAsStringSync();
+    await File(p.join(root.path, 'test', 'sample_test.dart')).writeAsString('''
+void main() {
+  test('adds numbers', () {
+    expect(add(1, 2), equals(3));
+    expect(add(0, 0), 0);
+  });
+  test('extra', () {
+    expect(add(2, 2), equals(4));
+  });
+}
+''');
+    final (c2, out2, _) = await runGate([
+      '--skip',
+      'format,analyze,test',
+      '--no-update-baseline',
+    ]);
+    expect(c2, 0, reason: out2);
+    expect(out2, contains('unchanged (--no-update-baseline'));
+    expect(baseline.readAsStringSync(), before);
+
+    // Dropping a test still fails even with --no-update-baseline.
+    await File(p.join(root.path, 'test', 'sample_test.dart')).writeAsString('''
+void main() {
+  test('adds numbers', () {
+    expect(add(1, 2), equals(3));
+  });
+}
+''');
+    final (c3, out3, _) = await runGate([
+      '--skip',
+      'format,analyze,test',
+      '--no-update-baseline',
+    ]);
+    expect(c3, 1);
+    expect(out3, contains('FAIL  test-count'));
+    expect(baseline.readAsStringSync(), before);
+  });
+
+  test(
+    '--write-scope passes in-scope/exempt edits and fails outside-scope edits',
+    () async {
+      // Non-git directory fails honestly.
+      final (noGitCode, noGitOut, _) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        'lib/**',
+      ]);
+      expect(noGitCode, 1);
+      expect(noGitOut, contains('FAIL  write-scope'));
+
+      // Initialize git repo and commit baseline.
+      Future<void> git(List<String> args) async {
+        final res = await Process.run(
+          'git',
+          ['-C', root.path, ...args],
+          environment: {
+            ...Platform.environment,
+            'GIT_AUTHOR_NAME': 'Test',
+            'GIT_AUTHOR_EMAIL': 'test@example.com',
+            'GIT_COMMITTER_NAME': 'Test',
+            'GIT_COMMITTER_EMAIL': 'test@example.com',
+          },
+        );
+        expect(res.exitCode, 0, reason: 'git $args failed: ${res.stderr}');
+      }
+
+      await git(['init', '-q']);
+      await git(['add', '.']);
+      await git(['commit', '-q', '-m', 'init']);
+
+      // Edit inside scope + exempt dart/RULES.md => PASS.
+      await File(p.join(root.path, 'lib', 'sample.dart')).writeAsString('''
+int add(int a, int b) => a + b + 0;
+''');
+      await File(p.join(root.path, 'dart', 'RULES.md')).create(recursive: true);
+      await File(p.join(root.path, 'dart', 'RULES.md'))
+          .writeAsString('- keep pure\n');
+
+      final (passCode, passOut, _) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        'lib/**',
+        '--no-update-baseline',
+      ]);
+      expect(passCode, 0, reason: passOut);
+      expect(passOut, contains('pass  write-scope'));
+
+      // Edit outside scope (test/sample_test.dart) => FAIL.
+      await File(p.join(root.path, 'test', 'sample_test.dart'))
+          .writeAsString('''
+void main() {
+  test('adds numbers', () {
+    expect(add(1, 2), equals(3));
+    expect(add(0, 0), equals(0));
+  });
+}
+''');
+      final (failCode, failOut, _) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        'lib/**',
+        '--no-update-baseline',
+      ]);
+      expect(failCode, 1, reason: failOut);
+      expect(failOut, contains('FAIL  write-scope'));
+      expect(failOut, contains('test/sample_test.dart: outside --write-scope'));
+
+      // Rename from outside scope into scope must STILL fail (--no-renames).
+      await git(['checkout', '--', 'test/sample_test.dart']);
+      await File(p.join(root.path, 'README.md'))
+          .writeAsString('# outside scope content for rename detection\n');
+      await git(['add', 'README.md']);
+      await git(['commit', '-q', '-m', 'add readme']);
+      await git(['mv', 'README.md', 'lib/README.md']);
+      final (mvCode, mvOut, _) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        'lib/**',
+        '--no-update-baseline',
+      ]);
+      expect(mvCode, 1, reason: mvOut);
+      expect(mvOut, contains('FAIL  write-scope'));
+      expect(mvOut, contains('README.md: outside --write-scope'));
+
+      // Invalid --base (or non-commit ref) fails honestly.
+      final (badBaseCode, badBaseOut, _) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        'lib/**',
+        '--base',
+        'HEAD:pubspec.yaml',
+        '--no-update-baseline',
+      ]);
+      expect(badBaseCode, 1, reason: badBaseOut);
+      expect(badBaseOut, contains('FAIL  write-scope'));
+      expect(badBaseOut, contains('Invalid --base revision'));
+    },
+  );
+
+  test(
+    '--write-scope supports unborn HEAD and --format pr renders notes',
+    () async {
+      Future<void> git(List<String> args) async {
+        final res = await Process.run(
+          'git',
+          ['-C', root.path, ...args],
+          environment: {
+            ...Platform.environment,
+            'GIT_AUTHOR_NAME': 'Test',
+            'GIT_AUTHOR_EMAIL': 'test@example.com',
+            'GIT_COMMITTER_NAME': 'Test',
+            'GIT_COMMITTER_EMAIL': 'test@example.com',
+          },
+        );
+        expect(res.exitCode, 0, reason: 'git $args failed: ${res.stderr}');
+      }
+
+      await git(['init', '-q']);
+      await git(['add', 'lib/sample.dart']);
+
+      // Unborn HEAD with staged lib/sample.dart and untracked test/pubspec outside lib/** fails.
+      final (unbornFail, unbornOut, _) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        'lib/**',
+        '--no-update-baseline',
+      ]);
+      expect(unbornFail, 1, reason: unbornOut);
+      expect(unbornOut, contains('pubspec.yaml: outside --write-scope'));
+
+      // With full scope matching all files, unborn HEAD passes and PR format includes baseline note.
+      final (prCode, prOut, _) = await runGate([
+        '--skip',
+        'format,analyze,test',
+        '--write-scope',
+        '**',
+        '--no-update-baseline',
+        '--format',
+        'pr',
+      ]);
+      expect(prCode, 0, reason: prOut);
+      expect(prOut, contains('#### Notes'));
+      expect(prOut, contains('--no-update-baseline'));
+    },
+  );
 }

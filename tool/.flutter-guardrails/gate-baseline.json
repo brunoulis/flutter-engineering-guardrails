@@ -26,9 +26,9 @@
       "skipped": 0
     },
     "test/gate_test.dart": {
-      "tests": 9,
-      "expects": 36,
-      "strong": 36,
+      "tests": 14,
+      "expects": 84,
+      "strong": 84,
       "skipped": 0
     },
     "test/guardrails_export_test.dart": {

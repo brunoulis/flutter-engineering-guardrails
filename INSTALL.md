@@ -140,6 +140,10 @@ If persistent project guidance is wanted, merge the language-scoped paragraph fr
 - **Update:** re-run the same one-command installer (it refreshes only managed files under the canonical directory and preserves symlinks/junctions). Review diff/ref changes first if pinning versions.
 - **Uninstall:** run `install.sh --uninstall` (or `install.ps1 -Uninstall`), adding `--project <dir>` for a project installation. Only managed links/junctions and the canonical directory are removed; sibling skills and project files remain untouched.
 
+## Optional subagent templates
+
+For hosts that support custom subagents, [templates/subagents/](templates/subagents/README.md) provides three opt-in role definitions (`flutter-auditor`, `flutter-implementer`, `flutter-reviewer`) paired with [references/subagents.md](references/subagents.md). In Claude Code, copy the desired files into `.claude/agents/` (project) or `~/.claude/agents/` (personal); on Antigravity, Codex, or Cursor, paste the role body with the 6-field brief. Installing the skill never writes to `.claude/agents/` automatically.
+
 ## Basis and verification limits
 
 The distribution pattern is informed by [Ponytail installation](https://github.com/DietrichGebert/ponytail/blob/main/INSTALL.md) and [agent portability](https://github.com/DietrichGebert/ponytail/blob/main/docs/agent-portability.md): shared skill content with host-specific installation. Ponytail's plugin commands require its adapters; they are not commands for this repository.

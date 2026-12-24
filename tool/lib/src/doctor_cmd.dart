@@ -9,7 +9,7 @@ import 'project_rules.dart';
 import 'rules_cmd.dart';
 import 'sdk_locator.dart';
 
-const auditorVersion = '2.1.0';
+const auditorVersion = '2.2.0';
 
 final class _DoctorCheck {
   const _DoctorCheck(this.id, this.status, this.detail);

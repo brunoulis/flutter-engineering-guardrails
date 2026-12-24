@@ -84,7 +84,7 @@ Future<List<String>> gitChangedDartFiles(
     'rev-parse',
     '--verify',
     '--quiet',
-    base,
+    '$base^{commit}',
   ]);
   final candidates = <String>{};
 
@@ -99,7 +99,7 @@ Future<List<String>> gitChangedDartFiles(
     final stdout = '${res.stdout}';
     for (final raw in stdout.split('\u0000')) {
       if (raw.isEmpty) continue;
-      final norm = raw.replaceAll(r'\', '/');
+      final norm = raw.replaceAll(r'\', '/').replaceFirst(RegExp(r'/$'), '');
       if (!_isSafeRelative(norm)) {
         throw FormatException('Git path escapes --root: $norm');
       }
@@ -108,7 +108,15 @@ Future<List<String>> gitChangedDartFiles(
   }
 
   if (revCheck.exitCode == 0) {
-    await collect(['diff', '--name-only', '--relative', '-z', base, '--']);
+    await collect([
+      'diff',
+      '--name-only',
+      '--no-renames',
+      '--relative',
+      '-z',
+      base,
+      '--',
+    ]);
   } else if (base == 'HEAD') {
     await collect(['ls-files', '--cached', '-z', '--', '.']);
   } else {
@@ -140,6 +148,117 @@ Future<List<String>> gitChangedDartFiles(
   }
   result.sort();
   return result;
+}
+
+/// Returns sorted POSIX relative paths of all files under [root] changed
+/// against [base] (staged, unstaged, renamed, deleted, or untracked non-ignored).
+///
+/// Unlike [gitChangedDartFiles], this includes non-Dart files so `gate
+/// --write-scope` catches edits to manifests, configs, and platform files too.
+Future<List<String>> gitChangedAllFiles(
+  String root, {
+  String base = 'HEAD',
+}) async {
+  final ProcessResult probe;
+  try {
+    probe = await _runGit(root, ['rev-parse', '--is-inside-work-tree']);
+  } on ProcessException catch (e) {
+    throw FormatException('Cannot run git: ${e.message}');
+  }
+  if (probe.exitCode != 0) {
+    final detail = _firstLine('${probe.stderr}');
+    throw FormatException(
+      'requires a Git work tree${detail.isEmpty ? '' : ': $detail'}',
+    );
+  }
+
+  final revCheck = await _runGit(root, [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    '$base^{commit}',
+  ]);
+  final candidates = <String>{};
+
+  Future<void> collect(List<String> args) async {
+    final res = await _runGit(root, args);
+    if (res.exitCode != 0) {
+      final detail = _firstLine('${res.stderr}');
+      throw FormatException(
+        'git ${args.join(' ')} failed${detail.isEmpty ? '' : ': $detail'}',
+      );
+    }
+    final stdout = '${res.stdout}';
+    for (final raw in stdout.split('\u0000')) {
+      if (raw.isEmpty) continue;
+      final norm = raw.replaceAll(r'\', '/').replaceFirst(RegExp(r'/$'), '');
+      if (!_isSafeRelative(norm)) {
+        throw FormatException('Git path escapes --root: $norm');
+      }
+      candidates.add(norm);
+    }
+  }
+
+  if (revCheck.exitCode == 0) {
+    await collect([
+      'diff',
+      '--name-only',
+      '--no-renames',
+      '--relative',
+      '-z',
+      base,
+      '--',
+    ]);
+  } else if (base == 'HEAD') {
+    await collect(['ls-files', '--cached', '-z', '--', '.']);
+  } else {
+    throw FormatException('Invalid --base revision: $base');
+  }
+  await collect([
+    'ls-files',
+    '--others',
+    '--exclude-standard',
+    '-z',
+    '--',
+    '.',
+  ]);
+
+  final sorted = candidates.toList()..sort();
+  return sorted;
+}
+
+/// Matches a POSIX relative [path] against a glob [pattern] supporting `*`,
+/// `**`, and `?`.
+bool matchesGlob(String pattern, String path) {
+  final pat = pattern.replaceAll(r'\', '/').replaceFirst(RegExp(r'^\./'), '');
+  final target = path.replaceAll(r'\', '/').replaceFirst(RegExp(r'^\./'), '');
+  final buf = StringBuffer('^');
+  for (var i = 0; i < pat.length; i++) {
+    final ch = pat[i];
+    if (ch == '*') {
+      if (i + 1 < pat.length && pat[i + 1] == '*') {
+        // `/**/` or leading `**/` matches zero or more path segments.
+        final atSegmentStart = i == 0 || pat[i - 1] == '/';
+        if (atSegmentStart && i + 2 < pat.length && pat[i + 2] == '/') {
+          buf.write('(?:.*/)?');
+          i += 2;
+        } else {
+          buf.write('.*');
+          i += 1;
+        }
+      } else {
+        buf.write('[^/]*');
+      }
+    } else if (ch == '?') {
+      buf.write('[^/]');
+    } else if (r'\.+^$()[]{}|'.contains(ch)) {
+      buf.write('\\$ch');
+    } else {
+      buf.write(ch);
+    }
+  }
+  buf.write(r'$');
+  return RegExp(buf.toString()).hasMatch(target);
 }
 
 /// Reads the committed `HEAD` contents of [absolutePath] inside [root].
