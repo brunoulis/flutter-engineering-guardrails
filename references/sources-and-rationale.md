@@ -38,6 +38,7 @@ For concrete code and tests, see [async safeguards and counterexamples](code-evi
 ## Attribution principles
 
 - The rules are an **original synthesis**; do not copy third-party threads or collections word for word.
+- The 8 specialist companion skills under `skills/` are original MIT-licensed workflows informed by official Dart/Flutter documentation and the task areas of `flutter/agent-plugins` and `dart-lang/skills`, updated to comply with R0–R11 (for example, proper `dispose()`/`close()`, no `dart:io` in UI/Web code, no `synthetic-package`, no blanket `dart fix --apply` or `ignore_for_file: type=lint`, and R2-respecting architecture/router/mocking choices).
 - Prioritize current rules of the SDK/existing package over historical recommendations (the refactor thread dates from earlier years).
 - No false benchmark claims, bugs "confirmed" by a regex, unverified code or "guaranteed bug-free".
 - A green `flutter analyze` does not prove the absence of interface, data, concurrency or UX defects.

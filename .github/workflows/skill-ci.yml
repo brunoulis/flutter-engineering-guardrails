@@ -82,10 +82,13 @@ jobs:
           sh -n scripts/run-audit.sh
           tmp_proj=$(mktemp -d "${TMPDIR:-/tmp}/flutter-rails-ci.XXXXXX")
           trap 'rm -rf "$tmp_proj"' EXIT
+          ./install.sh --list-skills | grep -q 'flutter-rust-and-ffi'
           ./install.sh --source . --project "$tmp_proj" --all --with-tool
-          test -f "$tmp_proj/.agents/skills/flutter-engineering-guardrails/SKILL.md"
+          for s in flutter-engineering-guardrails flutter-layout-and-previews flutter-routing flutter-localization flutter-testing flutter-data-and-networking dart-modern-idioms dart-cli flutter-rust-and-ffi; do
+            test -f "$tmp_proj/.agents/skills/$s/SKILL.md"
+            test -L "$tmp_proj/.claude/skills/$s"
+          done
           test -f "$tmp_proj/.agents/skills/flutter-engineering-guardrails/modes/audit.md"
-          test -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
           test ! -d "$tmp_proj/.agents/skills/flutter-engineering-guardrails/assets"
           test -x "$tmp_proj/.agents/skills/flutter-engineering-guardrails/bin/flutter_rails_audit"
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" --root examples/async_lifecycle --format json > /dev/null
@@ -101,8 +104,22 @@ jobs:
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" explain undisposed-controller > /dev/null
           "$tmp_proj/.agents/skills/flutter-engineering-guardrails/scripts/run-audit.sh" doctor --root examples/async_lifecycle > /dev/null
           ./install.sh --project "$tmp_proj" --uninstall
+          for s in flutter-engineering-guardrails flutter-layout-and-previews flutter-routing flutter-localization flutter-testing flutter-data-and-networking dart-modern-idioms dart-cli flutter-rust-and-ffi; do
+            test ! -e "$tmp_proj/.agents/skills/$s"
+            test ! -L "$tmp_proj/.claude/skills/$s"
+          done
+          ./install.sh --source . --project "$tmp_proj" --core-only --agent claude-code
+          test -f "$tmp_proj/.agents/skills/flutter-engineering-guardrails/SKILL.md"
+          test ! -e "$tmp_proj/.agents/skills/flutter-rust-and-ffi"
+          ./install.sh --project "$tmp_proj" --core-only --uninstall
           test ! -e "$tmp_proj/.agents/skills/flutter-engineering-guardrails"
-          test ! -L "$tmp_proj/.claude/skills/flutter-engineering-guardrails"
+          ./install.sh --source . --project "$tmp_proj" --skill dart-cli,flutter-rust-and-ffi --agent claude-code
+          test -f "$tmp_proj/.agents/skills/dart-cli/SKILL.md"
+          test -f "$tmp_proj/.agents/skills/flutter-rust-and-ffi/SKILL.md"
+          test ! -e "$tmp_proj/.agents/skills/flutter-engineering-guardrails"
+          ./install.sh --project "$tmp_proj" --skill dart-cli,flutter-rust-and-ffi --uninstall
+          test ! -e "$tmp_proj/.agents/skills/dart-cli"
+          test ! -e "$tmp_proj/.agents/skills/flutter-rust-and-ffi"
       - name: Smoke test the wrapper on Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
@@ -114,8 +131,13 @@ jobs:
           $tmpProj = Join-Path ([System.IO.Path]::GetTempPath()) ("flutter-rails-ci-" + [System.Guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $tmpProj -Force | Out-Null
           try {
+            .\install.ps1 -ListSkills | Out-Null
             .\install.ps1 -Source . -Project $tmpProj -All -WithTool
-            if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\SKILL.md")) { throw 'Missing canonical SKILL.md' }
+            $suite = @('flutter-engineering-guardrails','flutter-layout-and-previews','flutter-routing','flutter-localization','flutter-testing','flutter-data-and-networking','dart-modern-idioms','dart-cli','flutter-rust-and-ffi')
+            foreach ($s in $suite) {
+              if (-not (Test-Path "$tmpProj\.agents\skills\$s\SKILL.md")) { throw "Missing canonical SKILL.md for $s" }
+              if (-not (Test-Path "$tmpProj\.claude\skills\$s\SKILL.md")) { throw "Missing claude junction for $s" }
+            }
             if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\modes\audit.md")) { throw 'Missing modes/audit.md' }
             if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\assets") { throw 'assets should be excluded' }
             if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\bin\flutter_rails_audit.exe")) { throw 'Missing compiled AOT binary' }
@@ -142,7 +164,22 @@ jobs:
             & "$tmpProj\.agents\skills\flutter-engineering-guardrails\scripts\run-audit.ps1" doctor --root examples/async_lifecycle | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "run-audit.ps1 doctor exited $LASTEXITCODE" }
             .\install.ps1 -Project $tmpProj -Uninstall
-            if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails") { throw 'Canonical dir was not removed' }
+            foreach ($s in $suite) {
+              if (Test-Path "$tmpProj\.agents\skills\$s") { throw "Canonical dir was not removed for $s" }
+              if (Test-Path "$tmpProj\.claude\skills\$s") { throw "Claude junction was not removed for $s" }
+            }
+            .\install.ps1 -Source . -Project $tmpProj -CoreOnly -Agent claude-code
+            if (-not (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails\SKILL.md")) { throw 'CoreOnly missing core' }
+            if (Test-Path "$tmpProj\.agents\skills\flutter-rust-and-ffi") { throw 'CoreOnly should not install companions' }
+            .\install.ps1 -Project $tmpProj -CoreOnly -Uninstall
+            if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails") { throw 'CoreOnly uninstall failed' }
+            .\install.ps1 -Source . -Project $tmpProj -Skill dart-cli,flutter-rust-and-ffi -Agent claude-code
+            if (-not (Test-Path "$tmpProj\.agents\skills\dart-cli\SKILL.md")) { throw 'Skill subset missing dart-cli' }
+            if (-not (Test-Path "$tmpProj\.agents\skills\flutter-rust-and-ffi\SKILL.md")) { throw 'Skill subset missing flutter-rust-and-ffi' }
+            if (Test-Path "$tmpProj\.agents\skills\flutter-engineering-guardrails") { throw 'Skill subset should not install core' }
+            .\install.ps1 -Project $tmpProj -Skill dart-cli,flutter-rust-and-ffi -Uninstall
+            if (Test-Path "$tmpProj\.agents\skills\dart-cli") { throw 'Skill subset uninstall failed for dart-cli' }
+            if (Test-Path "$tmpProj\.agents\skills\flutter-rust-and-ffi") { throw 'Skill subset uninstall failed for flutter-rust-and-ffi' }
           } finally {
             if (Test-Path $tmpProj) { Remove-Item -LiteralPath $tmpProj -Recurse -Force }
           }

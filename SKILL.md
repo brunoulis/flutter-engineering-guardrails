@@ -8,7 +8,7 @@ description: >-
 license: MIT
 compatibility: Dart SDK for Dart checks; Flutter SDK for Flutter packages. Bundled auditor requires Dart >=3.13.0 <4.0.0 (independent of target SDK).
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   family: "engineering-guardrails"
 ---
 
@@ -45,3 +45,16 @@ Open [engineering-guide.md](engineering-guide.md) only for wider audits, R0a ver
 - **A running Flutter app is reachable and the change affects UI:** hot reload, read the runtime errors and look at the screen before calling it done.
 - **Orchestration & subagents:** stay single-agent for focused single-package edits. For multi-package audits (one read-only subagent per package; verify every P0/P1 claim against code yourself), parallel worktree writers (`--write-scope` + `--no-update-baseline`), clean-context adversarial review, or compaction recovery, load [agent-workflow](references/agent-workflow.md).
 - **Independent checks:** run them at the same time when the launcher recommends `-j 2` or more; run them one after another at `-j 1`.
+
+## Companion skills
+
+This suite also ships 8 self-contained specialist skills (installed alongside this core skill by default):
+
+- `flutter-layout-and-previews`: adaptive layouts (`LayoutBuilder`, `MediaQuery.sizeOf`), constraint/overflow debugging, and `@Preview` / `MultiPreview`.
+- `flutter-routing`: R2-aware `go_router`, `StatefulShellRoute`, path URL strategy, and Android/iOS deep links.
+- `flutter-localization`: `flutter_localizations`, `l10n.yaml` (no `synthetic-package`), ARB/ICU formatting, and R0a-aware delegates.
+- `flutter-testing`: `package:test`, `package:checks`, leak-free `WidgetTester` tests, R2-aware mocking, `integration_test`, and LCOV.
+- `flutter-data-and-networking`: injected/closed `http.Client`, timeouts, no `dart:io` in UI/Web, `dart:convert` + pattern matching, `Isolate.run`/`compute`, cached futures.
+- `dart-modern-idioms`: Dart 3.13 primary constructors, pattern matching/`sealed` ADTs, strict types, `pub` conflicts, Effective Dart `///` + `{@example}`.
+- `dart-cli`: pure-Dart CLIs without `exit(N)`, `CommandRunner<int>`, POSIX exit codes, signals, AOT, and `package:path`/`package:file`.
+- `flutter-rust-and-ffi`: `flutter_rust_bridge` contracts/codegen/lifetimes/`StreamSink`/WASM/Release parity, `package:ffigen`, raw `dart:ffi` (`NativeFinalizer`), Native Assets hooks, and `Pigeon`/`MethodChannel` selection.

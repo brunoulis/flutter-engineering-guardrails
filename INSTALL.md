@@ -1,10 +1,10 @@
 # Install Dart and Flutter Engineering Guardrails
 
-Install only the language skill needed by the project. This repository distributes a portable, lightweight skill folder (~350 KB installed) with supporting resources; native plugin manifests, lifecycle hooks and persistent mode switches are not supplied.
+Install only the language skills needed by the project. This repository distributes a portable **9-skill suite**: the core `flutter-engineering-guardrails` folder plus 8 self-contained specialist skills under `skills/` (native plugin manifests, lifecycle hooks and persistent mode switches are not supplied).
 
 ## Quick start: one-command universal install
 
-No Node.js, npm, or full git history clone is required. The installer downloads only the runtime payload (excluding `.git/`, `assets/`, `examples/`, and `tool/test/`), stores **one canonical copy** under `.agents/skills/flutter-engineering-guardrails/`, and creates lightweight symlinks (POSIX) or NTFS Directory Junctions (Windows, no administrator rights needed) for every detected harness.
+No Node.js, npm, or full git history clone is required. By default, the installer installs all **9 skills** (core + 8 specialists), downloading only the runtime payload (excluding `.git/`, `assets/`, `examples/`, and `tool/test/`), storing **one canonical copy per skill** under `.agents/skills/<skill-name>/`, and creating lightweight symlinks (POSIX) or NTFS Directory Junctions (Windows, no administrator rights needed) for every detected harness. Each installed skill records its own `.install-manifest` so `--uninstall` removes only managed skills from this repository.
 
 ### macOS / Linux / WSL
 
@@ -17,6 +17,10 @@ With flags (note `-s --`):
 ```sh
 # Install into the current project for specific harnesses
 curl -fsSL https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.sh | sh -s -- --project . --agent claude-code,cursor
+
+# Install only the core skill, or only specific companion skills (e.g. pure Dart + Rust bridge)
+curl -fsSL https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.sh | sh -s -- --core-only
+curl -fsSL https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.sh | sh -s -- --skill flutter-engineering-guardrails,dart-modern-idioms,dart-cli,flutter-rust-and-ffi
 
 # Preview detected harnesses and RAM profile without writing
 curl -fsSL https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.sh | sh -s -- --dry-run
@@ -37,7 +41,7 @@ With environment overrides (when piping to `iex`):
 $env:FLUTTER_RAILS_SCOPE="project"; $env:FLUTTER_RAILS_AGENTS="claude-code,cursor"; irm https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.ps1 | iex
 ```
 
-Or run the script directly with parameters (`-Project . -Agent claude-code,cursor`, `-All`, `-Copy`, `-WithTool`, `-MaxMemoryMb 512`, `-DryRun`, `-ListAgents`, `-Uninstall`, `-Force`).
+Or run the script directly with parameters (`-Project . -Agent claude-code,cursor`, `-CoreOnly`, `-Skill dart-cli,flutter-rust-and-ffi`, `-ListSkills`, `-All`, `-Copy`, `-WithTool`, `-MaxMemoryMb 512`, `-DryRun`, `-ListAgents`, `-Uninstall`, `-Force`).
 
 > **Note:** For reproducible installs, pin a reviewed tag or commit with `--ref <tag-or-sha>` (or `$env:FLUTTER_RAILS_REF`). Local improvements are not available remotely until pushed.
 
@@ -66,15 +70,20 @@ Project paths are relative to the **consuming project**, not this source reposit
 | `--project [dir]` / `-Project <dir>` | Install into a project directory |
 | `--agent <csv>` / `-Agent <csv>` | Target specific harnesses (repeatable) |
 | `--all` / `-All` | Link/junction all supported harnesses |
+| `--core-only` / `-CoreOnly` | Install/uninstall only the core `flutter-engineering-guardrails` skill |
+| `--skill <csv>` / `-Skill <csv>` | Install/uninstall only the listed suite skill names (repeatable; mutually exclusive with `--core-only`) |
+| `--list-skills` / `-ListSkills` | List the core and 8 companion skills included in the suite |
 | `--copy` / `-Copy` | Copy files into each harness instead of symlinking/junctioning |
-| `--with-tool` / `-WithTool` | Run `dart pub get --enforce-lockfile` in `tool/` and compile the native AOT binary into `bin/` (if Dart is present and free RAM >= 768 MB; falls back to JIT `dart run` if compilation fails) |
+| `--with-tool` / `-WithTool` | Run `dart pub get --enforce-lockfile` in `tool/` and compile the native AOT binary into `bin/` (only when core is selected, Dart is present, and free RAM >= 768 MB; falls back to JIT `dart run` if compilation fails) |
 | `--max-memory-mb <MB>` / `-MaxMemoryMb <MB>` | Override detected Dart VM heap budget (>= 64) |
 | `--ref <ref>` / `-Ref <ref>` | Branch, tag, or commit to fetch (default: `main`) |
 | `--source <dir>` / `-Source <dir>` | Install from a local directory (offline/CI) |
 | `--dry-run` / `-DryRun` | Show RAM profile and planned actions without writing |
 | `--list-agents` / `-ListAgents` | List harnesses, detection status and paths |
-| `--uninstall` / `-Uninstall` | Remove only managed links/junctions and canonical dir |
+| `--uninstall` / `-Uninstall` | Remove only managed links/junctions and canonical dirs (all 9 by default, or the subset given by `--core-only`/`--skill`) |
 | `--force` / `-Force` | Overwrite unmanaged existing dirs or bypass the `--with-tool` RAM guard |
+
+Environment overrides for skill selection: `FLUTTER_RAILS_CORE_ONLY=1` or `FLUTTER_RAILS_SKILLS="dart-cli,flutter-rust-and-ffi"`.
 
 ## Memory-safe behavior (so the machine does not freeze)
 
@@ -99,6 +108,7 @@ The [skills CLI 1.8.1](https://github.com/vercel-labs/skills/tree/v1.8.1) requir
 ```sh
 npx --yes skills@1.8.1 add "<absolute-path-to-clean-skill-folder>" --list
 npx --yes skills@1.8.1 add "<absolute-path-to-clean-skill-folder>" --skill flutter-engineering-guardrails --agent codex --copy
+npx --yes skills@1.8.1 add "<absolute-path-to-clean-skill-folder>" --skill flutter-rust-and-ffi --agent codex --copy
 npx --yes skills@1.8.1 list --agent codex
 ```
 
@@ -108,7 +118,7 @@ A published, verified GitHub source can replace the local path, using `owner/rep
 
 ## Alternative B: manual portable folder installation
 
-Copy the clean folder to one destination above, with `SKILL.md` directly inside `flutter-engineering-guardrails/`. Do not copy only `SKILL.md` or nest the repository folder twice. This route needs no Node/npm and does not run the bundled tools. Do not ship `.git`, build outputs, caches, `node_modules`, credentials or external audit corpora.
+Copy the clean core folder to `<skills-dir>/flutter-engineering-guardrails/` with `SKILL.md` directly inside it, and copy any desired sibling folders from `skills/<name>/` (each is self-contained) directly to `<skills-dir>/<name>/`. Do not copy only `SKILL.md` or nest the repository folder twice. This route needs no Node/npm and does not run the bundled tools. Do not ship `.git`, build outputs, caches, `node_modules`, credentials or external audit corpora.
 
 ## Confirm discovery and language scope
 

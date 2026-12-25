@@ -290,6 +290,166 @@ def check_versions() -> list[str]:
     return errors
 
 
+def parse_frontmatter(md_path: Path) -> dict[str, Any]:
+    text = md_path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise ValueError("missing opening YAML frontmatter delimiter '---'")
+    end_idx = None
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            end_idx = i
+            break
+    if end_idx is None:
+        raise ValueError("missing closing YAML frontmatter delimiter '---'")
+
+    data: dict[str, Any] = {}
+    meta: dict[str, str] = {}
+    in_metadata = False
+    i = 1
+    while i < end_idx:
+        raw = lines[i]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            i += 1
+            continue
+        if in_metadata and (raw.startswith("  ") or raw.startswith("\t")):
+            if ":" in stripped:
+                k, v = stripped.split(":", 1)
+                meta[k.strip()] = v.strip().strip('"').strip("'")
+            i += 1
+            continue
+        in_metadata = False
+        if ":" not in raw:
+            i += 1
+            continue
+        key, val = raw.split(":", 1)
+        key = key.strip()
+        val = val.strip()
+        if key == "metadata" and val == "":
+            in_metadata = True
+            i += 1
+            continue
+        if val in {">-", ">", "|", "|-"}:
+            parts: list[str] = []
+            i += 1
+            while i < end_idx and (lines[i].startswith("  ") or lines[i].strip() == ""):
+                if lines[i].strip():
+                    parts.append(lines[i].strip())
+                i += 1
+            sep = " " if val.startswith(">") else "\n"
+            data[key] = sep.join(parts)
+            continue
+        data[key] = val.strip('"').strip("'")
+        i += 1
+    if meta:
+        data["metadata"] = meta
+    return data
+
+
+def check_companion_skills() -> tuple[int, list[str]]:
+    errors: list[str] = []
+    skills_dir = REPO / "skills"
+    if not skills_dir.is_dir():
+        return 0, ["missing skills/ directory"]
+
+    skill_ver = extract(r'^  version:\s*"([^"]+)"', REPO / "SKILL.md", "SKILL.md version")
+    discovered: list[str] = []
+    link_re = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
+    name_re = re.compile(r"^[a-z0-9-]+$")
+
+    for entry in sorted(skills_dir.iterdir()):
+        if not entry.is_dir():
+            continue
+        skill_md = entry / "SKILL.md"
+        if not skill_md.is_file():
+            errors.append(f"skills/{entry.name}: missing SKILL.md")
+            continue
+        skill_dir_resolved = entry.resolve()
+        discovered.append(entry.name)
+        if not name_re.match(entry.name):
+            errors.append(f"skills/{entry.name}: folder name must match ^[a-z0-9-]+$")
+        try:
+            fm = parse_frontmatter(skill_md)
+        except ValueError as exc:
+            errors.append(f"skills/{entry.name}/SKILL.md: {exc}")
+            continue
+        if fm.get("name") != entry.name:
+            errors.append(
+                f"skills/{entry.name}/SKILL.md: frontmatter name {fm.get('name')!r} != folder {entry.name!r}"
+            )
+        desc = fm.get("description", "")
+        if not isinstance(desc, str) or not desc.strip():
+            errors.append(f"skills/{entry.name}/SKILL.md: missing or empty description")
+        elif len(desc) > 1024:
+            errors.append(
+                f"skills/{entry.name}/SKILL.md: description length {len(desc)} > 1024"
+            )
+        if fm.get("license") != "MIT":
+            errors.append(
+                f"skills/{entry.name}/SKILL.md: expected license 'MIT', got {fm.get('license')!r}"
+            )
+        meta = fm.get("metadata") if isinstance(fm.get("metadata"), dict) else {}
+        if meta.get("version") != skill_ver:
+            errors.append(
+                f"skills/{entry.name}/SKILL.md: metadata.version {meta.get('version')!r} != root {skill_ver!r}"
+            )
+        if meta.get("family") != "engineering-guardrails":
+            errors.append(
+                f"skills/{entry.name}/SKILL.md: metadata.family {meta.get('family')!r} != 'engineering-guardrails'"
+            )
+
+        for md in sorted(entry.rglob("*.md")):
+            in_code = False
+            lines: list[str] = []
+            for line in md.read_text(encoding="utf-8").splitlines():
+                if line.strip().startswith("```"):
+                    in_code = not in_code
+                    continue
+                if not in_code:
+                    lines.append(line)
+            for m in link_re.finditer("\n".join(lines)):
+                raw = m.group(1)
+                if raw.startswith(("http://", "https://", "mailto:", "#")):
+                    continue
+                path_part = raw.split("#", 1)[0]
+                target = (md.parent / path_part).resolve()
+                try:
+                    target.relative_to(skill_dir_resolved)
+                except ValueError:
+                    errors.append(
+                        f"NON-PORTABLE LINK: {md.relative_to(REPO)} -> {raw} (escapes skills/{entry.name}/)"
+                    )
+
+    if not discovered:
+        errors.append("skills/: no companion skills found")
+
+    discovered_set = set(discovered)
+    sh_text = (REPO / "install.sh").read_text(encoding="utf-8")
+    sh_match = re.search(r'^COMPANION_SKILLS="([^"]*)"', sh_text, re.MULTILINE)
+    if not sh_match:
+        errors.append("install.sh: missing COMPANION_SKILLS declaration")
+    else:
+        sh_set = set(sh_match.group(1).split())
+        if sh_set != discovered_set:
+            errors.append(
+                f"install.sh COMPANION_SKILLS mismatch: only_in_sh={sorted(sh_set - discovered_set)}, only_in_skills={sorted(discovered_set - sh_set)}"
+            )
+
+    ps_text = (REPO / "install.ps1").read_text(encoding="utf-8")
+    ps_match = re.search(r"\$CompanionSkills\s*=\s*@\(([^)]*)\)", ps_text, re.DOTALL)
+    if not ps_match:
+        errors.append("install.ps1: missing $CompanionSkills declaration")
+    else:
+        ps_set = set(re.findall(r"'([^']+)'", ps_match.group(1)))
+        if ps_set != discovered_set:
+            errors.append(
+                f"install.ps1 $CompanionSkills mismatch: only_in_ps1={sorted(ps_set - discovered_set)}, only_in_skills={sorted(discovered_set - sh_set if sh_match else discovered_set)}"
+            )
+
+    return len(discovered), errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -305,6 +465,8 @@ def main() -> int:
     link_count, link_errors = check_markdown_links()
     all_errors.extend(link_errors)
     all_errors.extend(check_versions())
+    companion_count, companion_errors = check_companion_skills()
+    all_errors.extend(companion_errors)
 
     if all_errors:
         for e in all_errors:
@@ -313,7 +475,7 @@ def main() -> int:
 
     print(
         f"OK: schema SHA-256 verified, {len(args.validate_json)} JSON report(s) valid, "
-        f"{link_count} Markdown links verified, versions consistent."
+        f"{link_count} Markdown links verified, {companion_count} companion skill(s) verified, versions consistent."
     )
     return 0
 

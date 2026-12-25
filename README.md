@@ -7,7 +7,7 @@
 *Rails to prevent mistakes, not rails to impose style.*
 
 [![CI](https://github.com/brunoulis/flutter-engineering-guardrails/actions/workflows/skill-ci.yml/badge.svg)](https://github.com/brunoulis/flutter-engineering-guardrails/actions/workflows/skill-ci.yml)
-![Skill v1.3.0](https://img.shields.io/badge/skill-v1.3.0-02569B?style=flat-square)
+![Skill v1.4.0](https://img.shields.io/badge/skill-v1.4.0-02569B?style=flat-square)
 ![Auditor v2.2.0](https://img.shields.io/badge/auditor-v2.2.0-0175C2?style=flat-square)
 ![Tool Dart >=3.13](https://img.shields.io/badge/tool%20Dart-%3E%3D3.13-13B9FD?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/brunoulis/flutter-engineering-guard
 irm https://raw.githubusercontent.com/brunoulis/flutter-engineering-guardrails/main/install.ps1 | iex
 ```
 
-Auto-detects Claude Code, Codex, Antigravity (universal `~/.agents/skills`), Cursor, Gemini CLI, OpenCode, Windsurf, GitHub Copilot, Hermes Agent, Roo Code, and Cline. Add `--project .` (or `$env:FLUTTER_RAILS_SCOPE="project"`) for a project-local install, `--agent <list>` to select harnesses, `--with-tool` to prepare `tool/` lazily when free RAM >= 768 MB, `--dry-run` to preview, and `--uninstall` to remove only managed files. See [INSTALL.md](INSTALL.md) for all flags, `npx skills`, manual/multi-agent setup, updates, and uninstall details.
+Auto-detects Claude Code, Codex, Antigravity (universal `~/.agents/skills`), Cursor, Gemini CLI, OpenCode, Windsurf, GitHub Copilot, Hermes Agent, Roo Code, and Cline. Installs all **9 skills** (core + 8 specialists) by default. Add `--project .` (or `$env:FLUTTER_RAILS_SCOPE="project"`) for a project-local install, `--core-only` for just `flutter-engineering-guardrails`, `--skill <csv>` to pick specific skills, `--list-skills` to list the suite, `--agent <list>` to select harnesses, `--with-tool` to prepare `tool/` lazily when free RAM >= 768 MB, `--dry-run` to preview, and `--uninstall` to remove only managed files. See [INSTALL.md](INSTALL.md) for all flags, `npx skills`, manual/multi-agent setup, updates, and uninstall details.
 
 ### First audit run
 
@@ -103,6 +103,22 @@ Confirm in a **new** terminal with `rg --version` (more options in the [ripgrep 
 Official skill discovery docs: [Claude Code](https://code.claude.com/docs/en/skills) · [Codex](https://learn.chatgpt.com/docs/build-skills) · [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills/).
 
 </details>
+
+## Skill Suite (9 Skills)
+
+Alongside the core `flutter-engineering-guardrails` skill (rails R0–R11, modes, and `flutter_rails_audit`), the repository ships 8 self-contained specialist skills under [`skills/`](skills/) authored fresh under MIT and aligned with Dart 3.13 / Flutter 3.50+ and R0–R11:
+
+| Skill | Scope | Focus |
+| --- | --- | --- |
+| [`flutter-engineering-guardrails`](SKILL.md) | Core (Dart & Flutter) | Rails R0–R11, modes (`audit`, `implement`, `refactor`, `deep-refactor`), `flutter_rails_audit` / `gate` / `watch` |
+| [`flutter-layout-and-previews`](skills/flutter-layout-and-previews/SKILL.md) | Flutter UI | Adaptive layouts (`LayoutBuilder`, `MediaQuery.sizeOf`, `Display` API), constraint/overflow debugging (MCP + CLI), `@Preview` / `MultiPreview` |
+| [`flutter-routing`](skills/flutter-routing/SKILL.md) | Flutter UI | R2-aware `go_router`, `StatefulShellRoute.indexedStack`, path URL strategy, Android/iOS deep links, `adb`/`xcrun` verification |
+| [`flutter-localization`](skills/flutter-localization/SKILL.md) | Flutter UI | `flutter_localizations` + `intl`, `l10n.yaml` without `synthetic-package`, direct `lib/l10n/` imports, R0a-aware delegates, ARB/ICU plurals & selects |
+| [`flutter-testing`](skills/flutter-testing/SKILL.md) | Dart & Flutter | `package:test`, `package:checks`, leak-free `WidgetTester` tests, R2-aware mocking (`mockito`, `mocktail`, fakes), `integration_test` + MCP, LCOV |
+| [`flutter-data-and-networking`](skills/flutter-data-and-networking/SKILL.md) | Dart & Flutter | Injected/closed `http.Client`, timeouts, no `dart:io` in UI/Web, `dart:convert` + pattern matching, `Isolate.run`/`compute`, cached futures |
+| [`dart-modern-idioms`](skills/dart-modern-idioms/SKILL.md) | Pure Dart | Dart 3.13 primary constructors & concise `new`/`factory`, pattern matching & `sealed` ADTs, strict types, `pub` conflicts, Effective Dart `///` + `{@example}` |
+| [`dart-cli`](skills/dart-cli/SKILL.md) | Pure Dart | CLIs without `exit(N)`, `CommandRunner<int>`, POSIX exit codes, signals, AOT, subprocess safety, `package:path`/`package:file` |
+| [`flutter-rust-and-ffi`](skills/flutter-rust-and-ffi/SKILL.md) | Dart/Flutter + Native | `flutter_rust_bridge` (codegen parity, `#[frb(sync)]` vs async/Tokio, `RustAutoOpaque`/`RustOpaque`, `Result`, `StreamSink`, WASM/COOP/COEP, Release parity), `package:ffigen`, raw `dart:ffi`, Native Assets (`hook/build.dart`, `hook/link.dart`, `record_use`), and `Pigeon`/`MethodChannel` selection |
 
 ## Modes & Philosophy
 
@@ -243,7 +259,8 @@ The wrapper prefers a fresh native AOT binary at `bin/flutter_rails_audit[.exe]`
 
 | Path | Purpose |
 | --- | --- |
-| [`SKILL.md`](SKILL.md) | Compact entry point, core contract, and routing to deeper guides |
+| [`SKILL.md`](SKILL.md) | Compact core entry point, core contract, and companion skill roster |
+| [`skills/`](skills/) | 8 self-contained specialist skills (Flutter UI/routing/l10n/testing/data, pure-Dart idioms/CLI, and Rust/FFI bridges) |
 | [`modes/`](modes/) | Compact per-mode workflows (`audit`, `implement`, `refactor`, `deep-refactor`) loaded one at a time |
 | [`engineering-guide.md`](engineering-guide.md) | Non-negotiable rails (R0–R11), version-aware dependency policy, modes, and reference routing table |
 | [`references/`](references/) | Focused on-demand guides for Dart language/API contracts, async/I/O, discovery, architecture, Flutter UI/state, native bridges, refactoring, testing, CI, and evidence |

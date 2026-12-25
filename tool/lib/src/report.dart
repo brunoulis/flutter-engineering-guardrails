@@ -419,7 +419,7 @@ String renderGuardrailsJson(ProjectReport r, {String? changedBase}) {
     'schemaVersion': '1.0.0',
     'producer': {
       'skill': 'flutter-engineering-guardrails',
-      'skillVersion': '1.3.0',
+      'skillVersion': '1.4.0',
       'tool': 'flutter_rails_audit',
       'toolVersion': '2.2.0',
     },
