@@ -55,7 +55,7 @@ Evidence only; each dimension lists its items and is graded independently. Do no
 | duplication | function/method bodies of >= 60 tokens equal after renaming identifiers (literals kept) | similar-looking widgets with different content |
 | complexity | functions with cyclomatic complexity > 15 (`copyWith` excluded: one `??` per field) | file length, widget nesting, number of widgets |
 | mixed-responsibilities | widgets using Dio/HttpClient/SharedPreferences/jsonDecode directly; view models using `BuildContext`/Navigator/dialogs | classes that are merely long |
-| useless-layers | classes with >= 2 methods that all forward 1:1 to one field and implement no contract | layers the project mandates (repository contract + impl) |
+| useless-layers | forwarding classes (`>= 2` methods 1:1 to one field, no contract), single-implementation `abstract` interfaces (`single-impl-interface`), and exact `passthrough-function` wrappers | sealed ADTs, native/FFI/platform bridges, `@override` methods, layers mandated by project conventions |
 | dependencies | `pubspec.yaml` `dependencies` never imported from lib/bin/test | plugin-only or config-only packages need manual verification |
 | tests | logic classes (ViewModel/Repository/DataSource/Service/UseCase) whose file no test imports | actual coverage: an import is not coverage |
 

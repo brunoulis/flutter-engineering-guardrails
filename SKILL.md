@@ -14,6 +14,8 @@ metadata:
 
 # Dart and Flutter engineering guardrails
 
+**Simplicity first — flat by default, minimal hops:** write direct, concrete Dart/Flutter with the fewest justified moving parts. Keep each flow readable top-to-bottom in under 30 seconds instead of defaulting to `View → ViewModel → UseCase → Repository → DataSource → Entity/DTO Mapper` chains, single-implementation `abstract interface` wrappers, pass-through classes, DI containers, or empty subfolder trees (`types/`/`interfaces/`/`usecases/`/`mappers/`). Start with local state or 1–2 flat colocated files per feature ([Progressive Structure Ladder](references/architecture-and-modularity.md#progressive-structure-ladder)) and pass the [Abstraction Budget Gate](references/architecture-and-modularity.md#abstraction-budget-gate) before adding any new layer, interface, or package. In repos that already use layered folders, keep their convention, copy the simplest sibling rather than the most elaborate one, and keep legitimate UI-vs-I/O and native/FFI boundaries intact. Test directly with `WidgetTester` and real contracts or thin fakes at the I/O edge instead of inventing `UseCase`/repository seams just to mock.
+
 Work from the affected pubspec, callers and resolved SDK. Keep pure Dart independent of Flutter. Trace resource ownership through cancellation, errors and disposal. When listeners or writers can call back into a controller, publish consistent state before invoking them. Handle immediate success, synchronous throws and delayed completion; a finite chain of legal retries must finish without growing the stack.
 
 Test the public contract across both immediate and deferred scheduling. To exercise a join, hold the first write open with a Completer and wait for the writer-start event before joining. A synchronous throw may already have finished when flush returns; a later call can legitimately be a new attempt. Await an observable event before inspecting calls.
@@ -25,6 +27,7 @@ Test the public contract across both immediate and deferred scheduling. To exerc
 | Need | Command |
 |---|---|
 | Leads the analyzer has no lint for (`--changed` limits it to the current diff) | `sh "<skill-dir>/scripts/run-audit.sh" --root . --format agent` |
+| Trace UI/ViewModel action hops and flag `PINBALL_INDIRECTION` | `sh "<skill-dir>/scripts/run-audit.sh" trace --root . --format agent` |
 | Done-check: format, analyze, tests, audit, test count | `sh "<skill-dir>/scripts/run-audit.sh" gate --root .` |
 | Playbook for one reported rule | `sh "<skill-dir>/scripts/run-audit.sh" explain <rule>` |
 | Read, or record with `--add "..."`, the project's own rules | `sh "<skill-dir>/scripts/run-audit.sh" rules --root .` |

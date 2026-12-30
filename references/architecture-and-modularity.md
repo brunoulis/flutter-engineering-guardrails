@@ -2,6 +2,47 @@
 
 The official Flutter guide describes UI (views/ViewModels) and data (repositories/services) as a **recommended but adaptable** architecture, with an optional domain layer. See https://docs.flutter.dev/app-architecture/guide.
 
+## Progressive Structure Ladder
+
+Start at the **lowest level** that keeps behavior clear, testable, and safe. A reader should understand a feature flow **top-to-bottom in under 30 seconds** without bouncing across 5 forwarding files. Move up a level only when concrete reuse, shared lifecycle, or multiple real implementations require it — never by habit or LOC count.
+
+### Level 0 (Default) — Small feature, screen, or pure-Dart module (1 flat colocated file)
+```text
+lib/
+  features/
+    tasks_screen.dart   # screen, local state/notifier, and small feature types together
+```
+Keep code that changes together in the same file. Plain Dart functions and local state (`StatefulWidget` or a colocated notifier) beat premature `UseCase` / `Repository` / `DataSource` / `Mapper` trees. Keep direct HTTP/storage I/O out of `build()` (pass an injected client/service or trigger it from lifecycle/controller code).
+
+### Level 1 — Medium feature with real reuse or async lifecycle (2–3 flat files)
+```text
+lib/
+  features/
+    orders/
+      orders_screen.dart      # UI rendering and user events only
+      orders_controller.dart  # ViewModel / notifier with cancellation, loading/error state
+      orders_service.dart     # HTTP/storage boundary shared by 2+ callers or non-trivial parsing
+```
+Split into 2–3 flat files **only** when state/service logic has **2+ callers**, owns non-trivial async/cancellation/disposal lifecycles, or needs independent pure-Dart unit testing. Do not invent empty `usecases/`, `interfaces/`, `mappers/`, or `constants/` subfolders for tiny 5–15 line declarations.
+
+### Level 2 — Large feature or genuine polymorphic/platform boundary
+Introduce an `abstract interface class` port, separate adapter file, or internal package **only** when at least one of these holds:
+- There are **2+ real runtime implementations** (for example, remote API + offline cache, or real payment SDK + deterministic test fake at an external network edge).
+- There is a **distinct platform, native/FFI, or trust boundary** (`MethodChannel`, `Pigeon`, `flutter_rust_bridge`, `dart:ffi`, web vs desktop/mobile implementations).
+- Direct `WidgetTester` / unit tests cannot stay reliable without a real seam at the I/O boundary.
+
+**Existing layered repositories:** keep the repository's conventions during local edits — do not reorganize working code just to match a ladder. Copy the **simplest sibling** feature as your model, not the most elaborate one. Give each controller/ViewModel action one consistent shape: validate input (one guard, one clear field reason — avoid 5+ checks joined with `||` behind one generic message) → one service/repository call → single error-mapping path (no multiple `try/catch` blocks or copied `on DioException`/`on FormatException` ladders per method).
+
+## Abstraction Budget Gate
+
+Before creating a new file, `abstract interface`, `UseCase`, `Repository`, wrapper class, factory, or helper function, answer:
+1. Is there a **second real caller or runtime implementation** right now?
+2. Does it remove real coupling or isolate a genuine boundary (UI vs I/O, native/FFI, external network, shared lifecycle)?
+3. Could inline or colocated code read cleanly top-to-bottom in under 30 seconds?
+4. How many extra file jumps does a reader now have to trace?
+
+If the answers favor keeping it flat and local, **do not extract**. Re-evaluate only when concrete pain appears. Do not build DI containers or `Repository`/`UseCase` seams solely to mock in tests when `WidgetTester` + constructor injection at the I/O edge works directly.
+
 ## First: does it really need a new abstraction?
 
 | Observed symptom | Candidate minimal solution | Escalate to another layer only if... |

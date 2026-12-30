@@ -32,6 +32,18 @@ const _logicSuffixes = [
   'Service',
   'UseCase',
 ];
+const _bridgeImports = [
+  'dart:ffi',
+  'package:flutter_rust_bridge/',
+  'package:pigeon/',
+];
+const _bridgeNames = {
+  'MethodChannel',
+  'EventChannel',
+  'BasicMessageChannel',
+  'HostApi',
+  'FlutterApi',
+};
 const _implicitDeps = {
   'flutter',
   'flutter_localizations',
@@ -100,6 +112,8 @@ SlopReport computeSlop(String root, List<String> files) {
   final mixed = <SlopItem>[];
   final wrappers = <SlopItem>[];
   final logicFiles = <String, String>{}; // rel path under lib -> report path
+  final parsedUnits =
+      <({String rel, CompilationUnit unit, int Function(AstNode) lineOf})>[];
 
   for (final file in files) {
     final rel = p.posix.joinAll(p.split(p.relative(file, from: root)));
@@ -112,6 +126,7 @@ SlopReport computeSlop(String root, List<String> files) {
     final parsed = parseString(content: content, throwIfDiagnostics: false);
     final lines = parsed.lineInfo;
     int lineOf(AstNode n) => lines.getLocation(n.offset).lineNumber;
+    parsedUnits.add((rel: rel, unit: parsed.unit, lineOf: lineOf));
 
     final scan = _SlopVisitor(lineOf);
     parsed.unit.accept(scan);
@@ -140,6 +155,10 @@ SlopReport computeSlop(String root, List<String> files) {
       logicFiles[rel.substring(4)] = rel;
     }
   }
+
+  wrappers
+    ..addAll(_findSingleImplInterfaces(parsedUnits))
+    ..addAll(_findPassthroughFunctions(parsedUnits));
 
   final duplicates = <SlopItem>[
     for (final group in clones.values)
@@ -176,8 +195,9 @@ SlopReport computeSlop(String root, List<String> files) {
       'useless-layers',
       wrappers,
       note:
-          'Classes whose every method forwards 1:1 to one field and that '
-          'implement no contract. Layers the project mandates are not slop.',
+          'Forwarding wrapper classes (1:1 to one field with no contract), '
+          'single-implementation abstract interfaces (excluding sealed ADTs '
+          'and native/FFI/platform bridges), and exact pass-through functions.',
     ),
     _unusedDependencies(root),
     _untestedLogic(root, logicFiles),
@@ -461,4 +481,248 @@ String? _wrapperTarget(ClassDeclaration node) {
     target = t;
   }
   return target;
+}
+
+typedef _ParsedUnit = ({
+  String rel,
+  CompilationUnit unit,
+  int Function(AstNode) lineOf,
+});
+
+bool _isBridgeFile(CompilationUnit unit) {
+  for (final d in unit.directives.whereType<ImportDirective>()) {
+    final uri = d.uri.stringValue ?? '';
+    if (_bridgeImports.any(uri.startsWith)) return true;
+  }
+  final names = <String>{};
+  unit.accept(_Names(names));
+  return names.intersection(_bridgeNames).isNotEmpty;
+}
+
+List<SlopItem> _findSingleImplInterfaces(List<_ParsedUnit> units) {
+  final declCount = <String, int>{};
+  final abstractDecls = <({String rel, int line, String name, bool bridge})>[];
+  final extended = <String>{};
+  final implementers = <String, List<({String name, bool bridge})>>{};
+
+  for (final entry in units) {
+    final bridge = _isBridgeFile(entry.unit);
+    for (final c in entry.unit.declarations.whereType<ClassDeclaration>()) {
+      final name = c.namePart.typeName.lexeme;
+      final isAbstract = c.abstractKeyword != null;
+      final isSealed = c.sealedKeyword != null;
+      final hasMethods =
+          c.body is BlockClassBody &&
+          (c.body as BlockClassBody).members.whereType<MethodDeclaration>().any(
+            (m) => !m.isStatic && !m.isGetter && !m.isSetter,
+          );
+
+      if (isAbstract && !isSealed && hasMethods) {
+        declCount[name] = (declCount[name] ?? 0) + 1;
+        abstractDecls.add((
+          rel: entry.rel,
+          line: entry.lineOf(c),
+          name: name,
+          bridge: bridge,
+        ));
+      }
+
+      final sup = c.extendsClause?.superclass.name.lexeme;
+      if (sup != null) {
+        if (isAbstract) {
+          extended.add(sup);
+        } else {
+          implementers.putIfAbsent(sup, () => []).add((
+            name: name,
+            bridge: bridge,
+          ));
+        }
+      }
+      final impls = c.implementsClause?.interfaces ?? const <NamedType>[];
+      for (final iface in impls) {
+        final target = iface.name.lexeme;
+        if (isAbstract) {
+          extended.add(target);
+        } else {
+          implementers.putIfAbsent(target, () => []).add((
+            name: name,
+            bridge: bridge,
+          ));
+        }
+      }
+    }
+  }
+
+  final out = <SlopItem>[];
+  for (final d in abstractDecls) {
+    if (d.bridge) continue;
+    if (declCount[d.name] != 1 || extended.contains(d.name)) continue;
+    final impls = implementers[d.name];
+    if (impls != null && impls.length == 1) {
+      if (impls.first.bridge) continue;
+      out.add(
+        SlopItem(
+          d.rel,
+          d.line,
+          'single-impl-interface: `${d.name}` has only one implementation '
+          '(`${impls.first.name}`) in scope',
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+Expression _unwrapExpr(Expression expr) {
+  var cur = expr;
+  while (true) {
+    if (cur is ParenthesizedExpression) {
+      cur = cur.expression;
+    } else if (cur is AwaitExpression) {
+      cur = cur.expression;
+    } else {
+      return cur;
+    }
+  }
+}
+
+Expression? _singleBodyExpression(FunctionBody body) => switch (body) {
+  ExpressionFunctionBody(:final expression) => _unwrapExpr(expression),
+  BlockFunctionBody(
+    block: Block(statements: [ReturnStatement(:final expression?)]),
+  ) =>
+    _unwrapExpr(expression),
+  _ => null,
+};
+
+bool _hasOverrideAnnotation(NodeList<Annotation> metadata) =>
+    metadata.any((a) => a.name.name == 'override');
+
+bool _argsMatchParams(
+  NodeList<FormalParameter> params,
+  NodeList<Argument> args,
+) {
+  if (params.isEmpty || params.length != args.length) return false;
+  for (var i = 0; i < params.length; i++) {
+    final param = params[i];
+    if (param.defaultClause != null) return false;
+    final pName = param.name?.lexeme;
+    if (pName == null) return false;
+    final arg = args[i];
+    if (param.isNamed) {
+      if (arg is! NamedArgument) return false;
+      if (arg.name.lexeme != pName) return false;
+      final val = _unwrapExpr(arg.argumentExpression);
+      if (val is! SimpleIdentifier || val.name != pName) return false;
+    } else {
+      if (arg is! Expression) return false;
+      final val = _unwrapExpr(arg);
+      if (val is! SimpleIdentifier || val.name != pName) return false;
+    }
+  }
+  return true;
+}
+
+String? _targetRootName(Expression? target) => switch (target) {
+  SimpleIdentifier(:final name) => name,
+  PrefixedIdentifier(:final prefix) => prefix.name,
+  _ => null,
+};
+
+String? _passthroughTarget(
+  String fnName,
+  FormalParameterList? paramList,
+  FunctionBody body,
+) {
+  final params = paramList?.parameters;
+  if (params == null || params.isEmpty) return null;
+  final expr = _singleBodyExpression(body);
+  if (expr is! MethodInvocation || expr.typeArguments != null) return null;
+  final calleeName = expr.methodName.name;
+  // Skip constructors (PascalCase) and direct self-recursion.
+  if (calleeName.isEmpty) return null;
+  final firstCode = calleeName.codeUnitAt(0);
+  if (firstCode >= 65 && firstCode <= 90) return null;
+  if (expr.target == null && calleeName == fnName) return null;
+  if (expr.target != null &&
+      expr.target is! SimpleIdentifier &&
+      expr.target is! PrefixedIdentifier &&
+      expr.target is! ThisExpression) {
+    return null;
+  }
+  // Skip named constructors / static factories (e.g. `User.fromJson(json)`)
+  // and self-receiver operations (e.g. `int f(int x) => x.compareTo(x)`).
+  final targetRoot = _targetRootName(expr.target);
+  if (targetRoot != null && targetRoot.isNotEmpty) {
+    final tCode = targetRoot.codeUnitAt(0);
+    if (tCode >= 65 && tCode <= 90) return null;
+    if (params.any((p) => p.name?.lexeme == targetRoot)) return null;
+  }
+  if (!_argsMatchParams(params, expr.argumentList.arguments)) return null;
+  final prefix = expr.target == null ? '' : '${expr.target}.';
+  return '$prefix$calleeName';
+}
+
+List<SlopItem> _findPassthroughFunctions(List<_ParsedUnit> units) {
+  final out = <SlopItem>[];
+  for (final entry in units) {
+    for (final decl in entry.unit.declarations) {
+      if (decl is FunctionDeclaration) {
+        if (decl.isGetter ||
+            decl.isSetter ||
+            decl.functionExpression.typeParameters != null) {
+          continue;
+        }
+        final name = decl.name.lexeme;
+        final target = _passthroughTarget(
+          name,
+          decl.functionExpression.parameters,
+          decl.functionExpression.body,
+        );
+        if (target != null) {
+          out.add(
+            SlopItem(
+              entry.rel,
+              entry.lineOf(decl),
+              'passthrough-function: `$name` forwards unchanged args to '
+              '`$target`',
+            ),
+          );
+        }
+      } else if (decl is ClassDeclaration) {
+        // Multi-method forwarding classes are handled by `_wrapperTarget`; here
+        // catch single-method forwarding wrappers (such as UseCase.call) that
+        // implement or extend no contract.
+        if (decl.implementsClause != null || decl.extendsClause != null) {
+          continue;
+        }
+        final body = decl.body;
+        if (body is! BlockClassBody) continue;
+        final methods = body.members
+            .whereType<MethodDeclaration>()
+            .where(
+              (m) => !m.isGetter && !m.isSetter && !m.isOperator && !m.isStatic,
+            )
+            .toList();
+        if (methods.length != 1) continue;
+        final m = methods.single;
+        if (m.typeParameters != null || _hasOverrideAnnotation(m.metadata)) {
+          continue;
+        }
+        final className = decl.namePart.typeName.lexeme;
+        final target = _passthroughTarget(m.name.lexeme, m.parameters, m.body);
+        if (target != null) {
+          out.add(
+            SlopItem(
+              entry.rel,
+              entry.lineOf(m),
+              'passthrough-function: `$className.${m.name.lexeme}` '
+              'forwards unchanged args to `$target`',
+            ),
+          );
+        }
+      }
+    }
+  }
+  return out;
 }

@@ -306,6 +306,137 @@ const List<RulePlaybook> rulePlaybooks = [
     verify: ['Unit-test the logic class without Flutter widget dependencies'],
     reference: 'templates/project-profile.yaml',
   ),
+  RulePlaybook(
+    id: 'single-impl-interface',
+    category: 'simplicity',
+    defaultPriority: 'P3',
+    title: 'Abstract interface has a single implementing class in scope',
+    why:
+        'A single-implementation abstract interface adds extra indirection '
+        'without runtime polymorphism. Sealed ADTs and native/FFI/platform '
+        'bridges are excluded.',
+    keep:
+        'A genuine external I/O seam tested with a deterministic fake or '
+        'planned second runtime implementation.',
+    minimal:
+        'Use the concrete class or plain functions directly until a second '
+        'implementation exists.',
+    structural:
+        'Follow the Progressive Structure Ladder (Level 0 -> 1 -> 2) and '
+        'Abstraction Budget Gate.',
+    verify: ['Run `dart analyze` and affected widget/unit tests'],
+    reference: 'references/architecture-and-modularity.md',
+  ),
+  RulePlaybook(
+    id: 'passthrough-function',
+    category: 'simplicity',
+    defaultPriority: 'P3',
+    title:
+        'Function or method forwards identical arguments without added logic',
+    why:
+        'Exact pass-through functions and single-call UseCase wrappers force '
+        'extra file hops without adding validation, invariants, or boundary '
+        'isolation.',
+    keep: 'A public compatibility shim or intentional API facade.',
+    minimal: 'Call the underlying function or service directly and inline it.',
+    structural:
+        'Collapse `ViewModel -> UseCase -> Repository -> DataSource` chains '
+        'where layers only forward arguments.',
+    verify: ['Run `dart analyze` and affected tests'],
+    reference: 'references/architecture-and-modularity.md',
+  ),
+  RulePlaybook(
+    id: 'delegating-layer',
+    category: 'simplicity',
+    defaultPriority: 'P3',
+    title: 'Class forwards every method 1:1 to a single field with no contract',
+    why:
+        'Pure forwarding wrapper classes add boilerplate and jump overhead '
+        'without introducing state, invariants, or polymorphism.',
+    keep:
+        'A deliberate API facade or layer mandated by repository conventions.',
+    minimal: 'Use the wrapped service/client directly and remove the wrapper.',
+    structural:
+        'Apply the Abstraction Budget Gate before adding new service or '
+        'repository classes.',
+    verify: ['Run `dart analyze` and affected tests'],
+    reference: 'references/architecture-and-modularity.md',
+  ),
+  RulePlaybook(
+    id: 'action-error-ladder',
+    category: 'readability',
+    defaultPriority: 'P3',
+    title:
+        'Typed `on <Exception>` catch ladder repeated across multiple actions',
+    why:
+        'Copying the same multi-catch error mapping across ViewModel or '
+        'service methods causes inconsistent error states and messages.',
+    keep: 'Actions with genuinely different per-operation recovery semantics.',
+    minimal:
+        'Extract one shared error-mapping helper or guard wrapper per '
+        'controller/service.',
+    structural:
+        'Give every controller action one consistent error path so flows read '
+        'validate -> call -> map error once.',
+    verify: ['Run failure-path unit/widget tests for each affected action'],
+    reference: 'references/architecture-and-modularity.md',
+  ),
+  RulePlaybook(
+    id: 'action-multiple-try',
+    category: 'readability',
+    defaultPriority: 'P3',
+    title: 'Multiple `try` blocks inside one controller or service action',
+    why:
+        'Splitting one action across several `try/catch` blocks fragments '
+        'loading/error state updates and risks partial failure bugs.',
+    keep: 'A deliberate best-effort cleanup or fallback step that is tested.',
+    minimal:
+        'Consolidate into one `try/catch` around the action body with a '
+        'single state-publishing path.',
+    structural:
+        'Move distinct fallible sub-steps into a cohesive service operation '
+        'with explicit error types.',
+    verify: ['Test failure on both the first and second step of the action'],
+    reference: 'references/architecture-and-modularity.md',
+  ),
+  RulePlaybook(
+    id: 'compound-guard',
+    category: 'readability',
+    defaultPriority: 'P3',
+    title: '5+ checks across multiple fields joined with `||` behind one error',
+    why:
+        'Bundling many unrelated field checks into one `||` condition hides '
+        'which field failed from users and tests.',
+    keep: 'Validation checks on a single field or a deliberate opaque check.',
+    minimal:
+        'Split into one guard per field with a specific reason, or extract '
+        'one typed validator function.',
+    structural:
+        'Validate form/input fields explicitly at the boundary with per-field '
+        'error feedback.',
+    verify: ['Add negative tests asserting the exact error per invalid field'],
+    reference: 'references/architecture-and-modularity.md',
+  ),
+  RulePlaybook(
+    id: 'pinball-indirection',
+    category: 'simplicity',
+    defaultPriority: 'P3',
+    title: 'Action call chain exceeds max hops or spans 4+ files',
+    why:
+        'Bouncing through `screen -> vm -> usecase -> repo -> datasource` '
+        'makes a single user action hard to trace in under 30 seconds.',
+    keep:
+        'A genuinely multi-consumer flow with real caching, offline sync, or '
+        'native/FFI boundaries.',
+    minimal:
+        'Inline pass-through UseCase/Repository layers and call the concrete '
+        'service directly.',
+    structural:
+        'Start features at Level 0/1 of the Progressive Structure Ladder and '
+        'escalate only on concrete reuse or boundary needs.',
+    verify: ['Re-run `flutter_rails_audit trace --root .` and affected tests'],
+    reference: 'references/architecture-and-modularity.md',
+  ),
 ];
 
 RulePlaybook? findRulePlaybook(String id) {

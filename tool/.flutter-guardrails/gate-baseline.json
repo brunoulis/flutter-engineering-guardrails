@@ -62,9 +62,9 @@
       "skipped": 0
     },
     "test/resolution_and_slop_test.dart": {
-      "tests": 13,
-      "expects": 23,
-      "strong": 23,
+      "tests": 15,
+      "expects": 29,
+      "strong": 29,
       "skipped": 0
     },
     "test/rules_cmd_test.dart": {
@@ -83,6 +83,12 @@
       "tests": 3,
       "expects": 7,
       "strong": 7,
+      "skipped": 0
+    },
+    "test/simplicity_and_trace_test.dart": {
+      "tests": 4,
+      "expects": 10,
+      "strong": 10,
       "skipped": 0
     }
   }

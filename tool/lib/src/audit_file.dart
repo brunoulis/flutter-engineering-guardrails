@@ -243,6 +243,7 @@ final class _Collector extends RecursiveAstVisitor<void> {
   @override
   void visitClassDeclaration(ClassDeclaration node) {
     _auditOwnership(node);
+    _auditActionReadability(node);
     super.visitClassDeclaration(node);
   }
 
@@ -268,6 +269,77 @@ final class _Collector extends RecursiveAstVisitor<void> {
             'in dispose()/close(); if ownership is handed elsewhere, say where. '
             'App-lifetime objects (bindings, singletons) may never need it.',
         basis: created.basis,
+      );
+    }
+  }
+
+  static const _actionClassSuffixes = [
+    'ViewModel',
+    'Controller',
+    'Notifier',
+    'Cubit',
+    'Bloc',
+    'Service',
+  ];
+
+  void _auditActionReadability(ClassDeclaration node) {
+    final className = node.namePart.typeName.lexeme;
+    final baseName = node.extendsClause?.superclass.name.lexeme ?? '';
+    final isActionOwner =
+        _actionClassSuffixes.any(className.endsWith) ||
+        baseName == 'ChangeNotifier' ||
+        _actionClassSuffixes.any(baseName.endsWith);
+    if (!isActionOwner) return;
+    final body = node.body;
+    if (body is! BlockClassBody) return;
+
+    final ladderLines = <int>[];
+    for (final m in body.members.whereType<MethodDeclaration>()) {
+      if (m.isGetter || m.isSetter || m.isStatic) continue;
+      final scan = _ActionReadabilityScan();
+      m.body.accept(scan);
+      if (scan.tries.length >= 2) {
+        _add(
+          scan.tries[1],
+          rule: 'action-multiple-try',
+          priority: 'P3',
+          title:
+              '${scan.tries.length} try blocks in `$className.${m.name.lexeme}` '
+              'split its error path',
+          check:
+              'Consolidate into one try/catch around the action body with a '
+              'single state-publishing path unless distinct fallback semantics '
+              'are tested.',
+        );
+      }
+      if (scan.maxTypedCatches >= 2) {
+        ladderLines.add(_line(m.offset));
+      }
+      for (final guard in scan.compoundGuards) {
+        _add(
+          guard.node,
+          rule: 'compound-guard',
+          priority: 'P3',
+          title:
+              '${guard.checks} checks across ${guard.fields} fields joined '
+              'with `||` share one error branch',
+          check:
+              'Use one guard per field with a specific reason or extract one '
+              'typed validator function.',
+        );
+      }
+    }
+    if (ladderLines.length >= 2) {
+      addAtLine(
+        ladderLines.first,
+        rule: 'action-error-ladder',
+        priority: 'P3',
+        title:
+            'Typed catch ladder repeated in ${ladderLines.length} methods of '
+            '`$className` (lines ${ladderLines.join(', ')})',
+        check:
+            'Extract one shared error-mapping helper so every action uses a '
+            'single consistent error path.',
       );
     }
   }
@@ -688,4 +760,121 @@ bool _isUpper(String s) {
   return c.isNotEmpty &&
       c[0].toUpperCase() == c[0] &&
       c[0].toLowerCase() != c[0];
+}
+
+final class _ActionReadabilityScan extends RecursiveAstVisitor<void> {
+  final tries = <TryStatement>[];
+  var maxTypedCatches = 0;
+  final compoundGuards = <({IfStatement node, int checks, int fields})>[];
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    // Nested closures own their own control flow and error paths.
+  }
+
+  @override
+  void visitTryStatement(TryStatement node) {
+    tries.add(node);
+    final typed = node.catchClauses
+        .where((c) => c.exceptionType != null)
+        .length;
+    if (typed > maxTypedCatches) maxTypedCatches = typed;
+    super.visitTryStatement(node);
+  }
+
+  @override
+  void visitIfStatement(IfStatement node) {
+    final checks = _joinedOrChecks(node.expression);
+    if (checks >= 5) {
+      final fields = _guardFields(node.expression);
+      if (fields >= 2 && _hasEarlyExitOrError(node.thenStatement)) {
+        compoundGuards.add((node: node, checks: checks, fields: fields));
+      }
+    }
+    super.visitIfStatement(node);
+  }
+
+  static int _joinedOrChecks(Expression expr) {
+    final e = _unwrap(expr);
+    if (e is BinaryExpression && e.operator.type == TokenType.BAR_BAR) {
+      return _joinedOrChecks(e.leftOperand) + _joinedOrChecks(e.rightOperand);
+    }
+    return 1;
+  }
+
+  static int _guardFields(Expression expr) {
+    final names = <String>{};
+    final visitor = _GuardFieldCollector(names);
+    expr.accept(visitor);
+    return names.length;
+  }
+
+  static bool _hasEarlyExitOrError(Statement stmt) {
+    final finder = _EarlyExitFinder();
+    stmt.accept(finder);
+    return finder.found;
+  }
+}
+
+final class _GuardFieldCollector extends RecursiveAstVisitor<void> {
+  _GuardFieldCollector(this.names);
+  final Set<String> names;
+
+  static const _ignoredProps = {'length', 'isEmpty', 'isNotEmpty', 'trim'};
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) {
+    final prop = node.identifier.name;
+    if (_ignoredProps.contains(prop)) {
+      names.add(node.prefix.name);
+    } else {
+      names.add('${node.prefix.name}.$prop');
+    }
+  }
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) {
+    final prop = node.propertyName.name;
+    final target = node.target;
+    if (_ignoredProps.contains(prop) && target != null) {
+      target.accept(this);
+    } else {
+      names.add(prop);
+    }
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final parent = node.parent;
+    if (parent is MethodInvocation && identical(parent.methodName, node)) {
+      return;
+    }
+    final n = node.name;
+    if (n.isNotEmpty &&
+        !_isUpper(n) &&
+        n != 'null' &&
+        n != 'true' &&
+        n != 'false') {
+      names.add(n);
+    }
+  }
+}
+
+final class _EarlyExitFinder extends RecursiveAstVisitor<void> {
+  var found = false;
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    found = true;
+  }
+
+  @override
+  void visitThrowExpression(ThrowExpression node) {
+    found = true;
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    found = true;
+  }
 }

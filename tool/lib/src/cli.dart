@@ -13,6 +13,7 @@ import 'init_cmd.dart';
 import 'project_rules.dart';
 import 'report.dart';
 import 'rules_cmd.dart';
+import 'trace_cmd.dart';
 import 'watch_cmd.dart';
 
 const _exitOk = 0;
@@ -121,11 +122,12 @@ final _parser = ArgParser()
   ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this help.');
 
 String get usage =>
-    'Usage: flutter_rails_audit [audit|watch|gate|rules|explain|doctor|init] [options]\n\n'
-    'Read-only structural audit, incremental watcher, executable gate, rules,\n'
-    'playbooks, and project setup for Dart and Flutter.\n\n'
+    'Usage: flutter_rails_audit [audit|trace|watch|gate|rules|explain|doctor|init] [options]\n\n'
+    'Read-only structural audit, call-hop tracer, incremental watcher, executable gate,\n'
+    'rules, playbooks, and project setup for Dart and Flutter.\n\n'
     'Subcommands:\n'
     '  audit    Structural audit (default when no subcommand is given)\n'
+    '  trace    Trace UI/ViewModel action hops and flag PINBALL_INDIRECTION\n'
     '  watch    Incremental edit-audit loop (deltas only after cycle 1)\n'
     '  gate     Done-check: format, analyze, test, unfinished, audit, test-count\n'
     '  rules    Read or append project rules in dart/RULES.md\n'
@@ -158,6 +160,9 @@ Future<int> runCli(
     }
     if (first == 'watch') {
       return runWatchCli(arguments.sublist(1), out: out, err: err);
+    }
+    if (first == 'trace') {
+      return runTraceCli(arguments.sublist(1), out: out, err: err);
     }
     if (first == 'gate') {
       return runGateCli(

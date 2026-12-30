@@ -261,6 +261,111 @@ class Impl implements Contract {
       expect(items.single.title, startsWith('Wrap'));
     });
 
+    test('useless layer: single-implementation abstract interface and legitimate exclusions', () async {
+      await put('lib/ports.dart', '''
+abstract interface class OrderRepo {
+  Future<void> save(int id);
+}
+class OrderRepoImpl implements OrderRepo {
+  @override
+  Future<void> save(int id) async {}
+}
+sealed class AuthState {
+  void describe();
+}
+class SignedIn extends AuthState {
+  @override
+  void describe() {}
+}
+abstract interface class Mailer {
+  void send();
+}
+class SmtpMailer implements Mailer {
+  @override
+  void send() {}
+}
+class FakeMailer implements Mailer {
+  @override
+  void send() {}
+}
+abstract class BaseStore {
+  void clear();
+}
+abstract class ExtendedStore extends BaseStore {
+  void flush();
+}
+class MemStore implements BaseStore {
+  @override
+  void clear() {}
+}
+abstract interface class DataOnly {
+  String get id;
+}
+''');
+      await put('lib/native_bridge.dart', '''
+import 'dart:ffi';
+abstract interface class NativeCrypto {
+  int digest(int x);
+}
+class FfiCrypto implements NativeCrypto {
+  @override
+  int digest(int x) => x;
+}
+''');
+      await put('lib/platform_iface.dart', '''
+abstract interface class SensorPlatform {
+  Future<int> read();
+}
+''');
+      await put('lib/method_channel_sensor.dart', '''
+class MethodChannelSensor implements SensorPlatform {
+  final _ch = MethodChannel('sensor');
+  @override
+  Future<int> read() async => 0;
+}
+''');
+      final items = (await dim('useless-layers')).items!;
+      final singleImpl = items
+          .where((i) => i.title.startsWith('single-impl-interface:'))
+          .toList();
+      expect(singleImpl, hasLength(1));
+      expect(singleImpl.single.title, contains('OrderRepo'));
+      expect(singleImpl.single.title, contains('OrderRepoImpl'));
+    });
+
+    test(
+      'useless layer: passthrough functions and UseCase.call forwarding',
+      () async {
+        await put('lib/fwd.dart', '''
+Future<String> getUser(String id) => repo.getUser(id);
+Future<String> scopedUser(String id) => repo.getUser(tenantId, id);
+Future<String> boot() => init();
+int recurse(int n) => recurse(n);
+int selfCompare(int x) => x.compareTo(x);
+User parseUser(Map<String, Object?> json) => User.fromJson(json);
+class GetOrderUseCase {
+  GetOrderUseCase(this._repo);
+  final Object _repo;
+  Future<String> call(String id) => _repo.getOrder(id);
+}
+class Impl implements Base {
+  @override
+  Future<String> run(String id) => _repo.run(id);
+}
+''');
+        final items = (await dim('useless-layers')).items!;
+        final passthrough = items
+            .where((i) => i.title.startsWith('passthrough-function:'))
+            .toList();
+        expect(passthrough, hasLength(2));
+        expect(passthrough.map((i) => i.title), contains(contains('getUser')));
+        expect(
+          passthrough.map((i) => i.title),
+          contains(contains('GetOrderUseCase.call')),
+        );
+      },
+    );
+
     test(
       'dependencies and tests are measured, N/E when nothing to measure',
       () async {

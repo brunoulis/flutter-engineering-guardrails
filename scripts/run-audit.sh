@@ -212,7 +212,7 @@ fi
 
 # Append audit/gate memory flags only when applicable (never for metadata subcommands or `--help`).
 case "$subcmd" in
-  rules|explain|doctor|init) skip_mem_flags=1 ;;
+  rules|explain|doctor|init|trace) skip_mem_flags=1 ;;
   *) skip_mem_flags=0 ;;
 esac
 if [ "$has_help" -eq 0 ] && [ "$skip_mem_flags" -eq 0 ]; then

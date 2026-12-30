@@ -168,7 +168,7 @@ if ($mem.TotalMb -gt 0 -and $mem.AvailMb -gt 0) {
 }
 
 $extraArgs = @() + $AuditArgs
-$skipMemFlags = $subcmd -in @('rules', 'explain', 'doctor', 'init')
+$skipMemFlags = $subcmd -in @('rules', 'explain', 'doctor', 'init', 'trace')
 if (-not $hasHelp -and -not $skipMemFlags) {
   if (-not $hasMaxMemFlag) {
     $extraArgs += @('--max-memory-mb', "$heapMb")
